@@ -79,7 +79,7 @@ that constant.
   Firmware Set to Devices, and the validator's bootloader warnings use it too.
 
 ### Internal
-- Raised automated test coverage from 66% to 95% (676 to 1,304 tests),
+- Raised automated test coverage from 66% to 96% (676 to 1,304 tests),
   adding tests for the read-output parser, security manager, read and
   provisioning workers, esptool wrapper, application entry point, update
   checker, settings, project locking and autosave, firmware profiles,
