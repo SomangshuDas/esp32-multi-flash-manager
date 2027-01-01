@@ -145,10 +145,11 @@ def export_profile_to_file(profile: FirmwareProfile, dest_path: str | Path) -> N
     Save `profile` to an arbitrary user-chosen path (e.g. a USB drive or
     shared network folder) instead of the app-data profiles directory.
 
-    Previously the only way to share a profile between operators/benches
-    was to manually locate and copy the underlying file out of the
-    per-user app-data profiles folder -- this is the explicit "Export..."
-    counterpart wired into ProfileDialog (see app/ui/profile_dialog.py).
+    This is the explicit "Export Selected..." counterpart wired into
+    ProfileDialog (see app/ui/profile_dialog.py), so sharing a profile
+    between operators/benches doesn't require manually locating and
+    copying the underlying file out of the per-user app-data profiles
+    folder.
     """
     dest_path = Path(dest_path)
     _atomic_write_json(dest_path, profile.to_dict())
@@ -161,7 +162,7 @@ def import_profile_from_file(src_path: str | Path) -> FirmwareProfile:
     export_profile_to_file, on this machine or another one) WITHOUT
     installing it into the app-data profiles directory -- the caller
     (ProfileDialog) decides whether/how to save it after previewing it,
-    mirroring the "Import..." counterpart to export_profile_to_file
+    mirroring the import counterpart to export_profile_to_file
     above.
 
     Raises the same exceptions list_profiles() would silently log and

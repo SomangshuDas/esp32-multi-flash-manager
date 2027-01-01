@@ -12,7 +12,7 @@ fastest path to getting something merged. Please also read the
   lets us agree on the approach before you invest time in an
   implementation.
 - Read [`docs/DEVELOPER_DOCUMENTATION.md`](docs/DEVELOPER_DOCUMENTATION.md)
-  first. It documents the architecture (strict MVC, out-of-process
+  first. It documents the architecture (MVC layering, out-of-process
   `esptool`/`espefuse`/`espsecure`, one `QThread` per device, etc.) and
   the specific conventions this codebase follows — matching them makes
   review much faster.
@@ -33,28 +33,35 @@ python run.py
 Please match these patterns rather than introducing new ones, unless
 your PR is specifically about changing the pattern itself:
 
-- **Strict MVC.** Models never import Qt. Controllers never import
-  concrete widgets. Views only ever call controllers, never
-  `flash_engine`/`project_manager`/`firmware_manager`/`device_manager`
-  directly.
+- **MVC layering.** Models never import Qt. Controllers never import
+  concrete widgets. Views go through controllers for everything
+  stateful (flashing, provisioning, project save/load) and only call
+  stateless helpers in `flash_engine`/`project_manager`/`firmware_manager`/
+  `device_manager` directly (validators, auto-detection, profile and
+  merge-bin helpers, port scanning, the recent-projects list); they never
+  launch `esptool`/`espsecure`/`espefuse` themselves.
 - **Out-of-process tooling.** `esptool`, `espefuse`, and `espsecure` are
   always invoked as subprocesses, never imported and called in-process.
   This project deliberately never reimplements any part of the ESP32
   flashing/eFuse/crypto protocol itself — all of that logic belongs
   upstream in those tools.
-- **Synchronous vs. threaded operations.** A quick, single-connection
-  read (Chip Info, Flash ID, eFuse Summary) can run synchronously,
-  following the `bin_merge.py` pattern. Anything that could take a while
-  or block the UI (flashing, Read Flash, eFuse burning) must run in its
-  own `QThread` worker with its own signals.
+- **Threaded GUI operations, synchronous backend helpers.** Anything the
+  GUI runs against a device or that could take a while or block the UI
+  (flashing, Read Flash / Chip Info / eFuse Summary, Merge Bins, eFuse
+  burning) runs in its own `QThread` worker (`FlashWorker`, `ReadWorker`,
+  `MergeWorker`, `ProvisionWorker`) with its own signals. Only brief
+  offline steps (such as `espsecure` key generation, which finishes in
+  well under a second) run synchronously, and backend helpers such as
+  `bin_merge.run_merge()` stay synchronous for callers that already run
+  off the GUI thread.
 - **Irreversibility safeguards.** Any operation that's permanent on real
   hardware (burning an eFuse, an encrypted flash write) must be gated
   behind an explicit confirmation dialog — not just a settings toggle —
   before it's ever queued.
-- **Distinct labels for meaningfully different operations.** e.g.
-  "Encrypted Write Flash" vs. "Write Flash" in logs/history — don't
-  collapse operations with materially different consequences into one
-  label with a footnote.
+- **Distinct labels for meaningfully different operations.** e.g. the
+  "Burning eFuses", "Signing" and "Reading" statuses rather than a
+  generic "Uploading" — don't collapse operations with materially
+  different consequences into one label with a footnote.
 - **Paired `validate_*`/`run_*` functions** in backend modules, so
   pre-flight validation stays testable independently of execution.
 - **Errors block, warnings require confirmation** — keep this UX
@@ -62,9 +69,9 @@ your PR is specifically about changing the pattern itself:
 
 ## Testing your change
 
-This repo has a full `pytest` suite under `tests/` (410 tests as of this
+This repo has a full `pytest` suite under `tests/` (1,304 tests as of this
 writing, mirroring `app/`'s package layout), run on every push/PR by
-`.github/workflows/test.yml` with coverage uploaded to Codecov — see §7
+`.github/workflows/test.yml` with coverage uploaded to Codecov — see §6
 of `docs/DEVELOPER_DOCUMENTATION.md` for how it's organized and why the
 architecture makes it practical. Before opening a PR:
 
@@ -109,6 +116,10 @@ architecture makes it practical. Before opening a PR:
   If you change behavior, update the relevant section of
   `README.md`, `docs/USER_MANUAL.md`, or `docs/DEVELOPER_DOCUMENTATION.md`
   — don't leave docs to a follow-up.
+- If your change alters how a window looks, regenerate the screenshots with
+  `python scripts/generate_screenshots.py` (no hardware needed). It writes to
+  `docs/images/` and moves the replaced pictures to `docs/images/previous/`,
+  which git ignores. Check that each caption still matches its picture.
 - If your change is user-facing, mention it in your PR description in a
   way that could be dropped into a release note.
 - Never commit real flash-encryption keys, secure-boot signing keys, or
@@ -122,7 +133,7 @@ Please include:
 - Your OS and Python version.
 - Your installed `esptool` version (`pip show esptool`).
 - Steps to reproduce.
-- Relevant log excerpts from the app's rotating log files (see §8 of the
+- Relevant log excerpts from the app's rotating log files (see §7 of the
   developer docs for their location) — with any real MAC addresses, key
   material, or eFuse dumps redacted first.
 

@@ -54,10 +54,10 @@ class TestFailedDeviceIds:
 
 class TestParallelFlashCap:
     """
-    Reliability fix: FlashController.start_batch() used to launch one
-    QThread + one esptool subprocess per device with no limit, so a very
-    large batch fired all of them at once instead of queuing. These are
-    fast, worker-free unit tests of the queue bookkeeping itself; see
+    Reliability: FlashController.start_batch() caps parallelism rather
+    than launching one QThread + one esptool subprocess per device at
+    once, so a very large batch queues instead. These are fast,
+    worker-free unit tests of the queue bookkeeping itself; see
     tests/workers/test_flash_worker_e2e.py::TestParallelFlashCapEndToEnd
     for the version that drives real (mocked-serial) FlashWorker threads.
     """

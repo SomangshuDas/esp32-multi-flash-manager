@@ -21,7 +21,7 @@ with a clear, actionable message shown in the device's status badge, its
 Live Output console, and the flash history entry. None of that is allowed
 to propagate as a raised Python exception out of run() — the outermost
 try/except at the bottom of this method exists specifically so that an
-unplugged board never ends up in Anthropic-style "Unexpected Error" territory
+unplugged board never ends up in "Unexpected Error" territory
 (main.py's global sys.excepthook, which is reserved for genuine bugs in
 this app, not routine hardware/cabling issues every flashing session runs
 into sooner or later).
@@ -37,6 +37,7 @@ from PySide6.QtCore import QThread, Signal
 from app.flash_engine.esptool_wrapper import (
     FlashCommandBuilder,
     FlashProcess,
+    is_port_lost_text,
     parse_progress_line,
 )
 from app.logging_setup.logger import get_logger
@@ -94,9 +95,8 @@ class FlashWorker(QThread):
         # moment the main thread mutates them (as this app's own test
         # suite does between tests) races on CPython/glibc's environ
         # array and can abort the whole process, not just raise a Python
-        # exception -- found via a real, reproducible crash in
-        # tests/workers/test_flash_worker_e2e.py while developing this
-        # feature, tracked down by bisecting which change reintroduced it.
+        # exception (a real, reproducible crash, exercised by
+        # tests/workers/test_flash_worker_e2e.py).
         self._stall_timeout = (
             stall_timeout if stall_timeout is not None else get_flash_stall_timeout_seconds()
         )
@@ -192,6 +192,9 @@ class FlashWorker(QThread):
                     # the eventual _finish() call surfaces exactly what
                     # esptool itself said, instead of just an exit code.
                     fatal_detail = event.detail
+                    # A connection failure can arrive as this single line, so
+                    # classify its message too.
+                    port_lost = port_lost or is_port_lost_text(event.detail)
                 elif event.kind == "port_lost":
                     # The board isn't reachable on the selected port -- either
                     # it was never there (wrong port / not plugged in yet, in
@@ -269,13 +272,11 @@ class FlashWorker(QThread):
         Rolling-window throughput estimate for the UI's 'transfer speed'
         column.
 
-        Previously this divided the *entire* firmware set's total bytes
-        by elapsed-time-since-the-whole-flash-started on every progress
-        tick -- a cumulative average from t=0 that includes the slow
-        connect/erase phase at the very beginning. On a device with more
-        than one enabled firmware entry this dragged the displayed speed
-        for every later file down by however long the first file's
-        connect/erase took, so the number shown was never a good
+        A cumulative average (the entire firmware set's total bytes divided
+        by elapsed-time-since-the-whole-flash-started) would include the
+        slow connect/erase phase at the very beginning, dragging the
+        displayed speed for every later file down on a device with more
+        than one enabled firmware entry, so it would never be a good
         estimate of the throughput actually happening right now.
 
         This instead derives bytes-written-so-far from esptool's own

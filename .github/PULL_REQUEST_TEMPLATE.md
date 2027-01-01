@@ -17,12 +17,14 @@ Closes #
 ## Checklist
 
 - [ ] I read [`CONTRIBUTING.md`](../CONTRIBUTING.md) and followed the
-      conventions there (strict MVC, out-of-process `esptool`/`espefuse`/
+      conventions there (MVC layering, out-of-process `esptool`/`espefuse`/
       `espsecure`, sync-vs-threaded rules, irreversibility safeguards for
       anything permanent on real hardware).
 - [ ] I updated documentation (`README.md`, `docs/USER_MANUAL.md`, and/or
       `docs/DEVELOPER_DOCUMENTATION.md`) in this same PR, if this change
       affects user-facing behavior or architecture.
+- [ ] I added or updated tests for this change (see `CONTRIBUTING.md`) and
+      the full `pytest` suite passes.
 - [ ] I bumped `APP_VERSION` in `app/utilities/constants.py` and checked
       for other illustrative version strings that needed updating too, if
       this change warrants a version bump.

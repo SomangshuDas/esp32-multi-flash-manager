@@ -13,7 +13,7 @@ in-process. Reasons:
   2. A crashed/hung esptool subprocess can be killed cleanly (Cancel
      button) without taking down the whole application.
   3. Raw, unmodified esptool console output can be shown verbatim in the
-     "Live Output" console, which is an explicit requirement.
+     "Live Output" console.
 
 FlashCommandBuilder turns a DeviceConfig into the exact esptool argument
 list. FlashProcess wraps subprocess.Popen and exposes a line-by-line
@@ -57,18 +57,18 @@ logger = get_logger(__name__)
 #   spaces, one full line per update when stdout isn't a TTY):
 #     "Writing at 0x00001000 \u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501\u2501                     38.2% 4.88kB/12.80kB [0s] "
 #
-# _RE_WRITING_AT_CURRENT previously required a literal "[...]" around the
-# bar, which matched the 5.0-5.3 format but not esp-pylib's unbracketed
-# one -- every "Writing at..." line from a 5.4+ install fell through to
-# "raw", so no progress updates were ever emitted and the status badge
-# never advanced past "Connecting"/"Preparing" even though esptool was
-# actively writing (the write itself, and its eventual success/failure,
-# were unaffected -- only the UI's visibility into it). The bar's
-# contents are now matched with a non-greedy ".*?" instead of an exact
-# delimiter, which tolerates brackets, unbracketed glyphs, or anything
-# else esptool/esp-pylib render between the address and the percentage,
-# so this keeps working regardless of which esptool version is
-# bundled/installed. The legacy pattern is also still matched here so
+# _RE_WRITING_AT_CURRENT matches the bar's contents with a non-greedy
+# ".*?" instead of an exact delimiter, which tolerates brackets,
+# unbracketed glyphs, or anything else esptool/esp-pylib render between
+# the address and the percentage, so it keeps working regardless of which
+# esptool version is bundled/installed. (Requiring a literal "[...]"
+# around the bar would match the 5.0-5.3 format but not esp-pylib's
+# unbracketed one: every "Writing at..." line from a 5.4+ install would
+# fall through to "raw", no progress updates would be emitted, and the
+# status badge would never advance past "Connecting"/"Preparing" even
+# though esptool was actively writing -- the write itself, and its
+# eventual success/failure, would be unaffected, only the UI's
+# visibility into it.) The legacy pattern is also still matched here so
 # both keep working; see the "writing" branch in FlashWorker._run_impl
 # for why every match (not just the first) has to re-assert the
 # "Uploading" status.
@@ -113,6 +113,11 @@ class ProgressEvent:
     detail: str = ""  # human-readable failure text, set for "fatal_error"
 
 
+def is_port_lost_text(text: str) -> bool:
+    """True if `text` describes a board that is not answering on its port."""
+    return bool(_RE_PORT_LOST.search(text))
+
+
 def parse_progress_line(line: str) -> ProgressEvent:
     """Turn a single line of esptool stdout into a structured ProgressEvent."""
     match = _RE_WRITING_AT_CURRENT.search(line) or _RE_WRITING_AT_LEGACY.search(line)
@@ -147,9 +152,9 @@ def _esptool_command_prefix() -> list[str]:
     machine to run `-m esptool` with. esptool is instead bundled directly
     into the exe, so we re-invoke this same exe with a hidden internal flag
     that main.py intercepts to run esptool's CLI in-process and exit,
-    rather than launching a second copy of the GUI (which is what silently
-    happened before this fix: Upload would open a second blank app window
-    instead of ever actually flashing).
+    rather than launching a second copy of the GUI (without this, Upload
+    would silently open a second blank app window instead of ever actually
+    flashing).
     """
     if getattr(sys, "frozen", False):
         return [sys.executable, ESPTOOL_REEXEC_FLAG]
@@ -192,6 +197,11 @@ class FlashCommandBuilder:
         if not device.stub_loader:
             args += ["--no-stub"]
 
+        # `--after` is a global option: esptool rejects it after the
+        # `write-flash` subcommand.
+        if not device.reset_after_upload:
+            args += ["--after", "no-reset"]
+
         args += ["write-flash"]
 
         if device.flash_mode and device.flash_mode != "keep":
@@ -206,9 +216,6 @@ class FlashCommandBuilder:
 
         if not device.compression:
             args += ["--no-compress"]
-
-        if not device.reset_after_upload:
-            args += ["--after", "no-reset"]
 
         # Flash encryption: on-the-fly encryption during write-flash itself
         # (esptool's own `--encrypt` flag). This is "development mode"
@@ -271,10 +278,10 @@ class FlashCommandBuilder:
     def build_security_info_args(device: DeviceConfig) -> list[str]:
         """
         Build `esptool get-security-info` -- prints a report of the chip's
-        current flash-encryption/secure-boot eFuse state. Only supported on
-        chips with the unified eFuse table (everything except the original
-        ESP32 and ESP8266); the Read panel falls back to an eFuse summary
-        read (build_efuse_summary_args in security_manager.py) for those.
+        current flash-encryption/secure-boot eFuse state. Not available on the original
+        ESP32 or the ESP8266, where esptool reports it as unsupported; use the
+        eFuse Summary read (build_efuse_summary_args in security_manager.py)
+        on an ESP32 instead.
         """
         args: list[str] = _esptool_command_prefix()
         if device.chip_type and device.chip_type != "auto":
@@ -336,8 +343,9 @@ class FlashCommandBuilder:
 class FlashProcess:
     """
     Thin wrapper around subprocess.Popen for running an esptool command and
-    streaming its stdout line-by-line. Used from within FlashWorker
-    (a QThread), never from the GUI thread directly.
+    streaming its stdout line-by-line. Used from within the worker QThreads
+    (FlashWorker, ReadWorker, MergeWorker, ProvisionWorker), never from the
+    GUI thread directly.
     """
 
     def __init__(self, command: list[str]) -> None:
@@ -357,6 +365,9 @@ class FlashProcess:
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
+            # An undecodable byte must not kill the reader thread, which would
+            # leave the worker waiting for an end-of-stream that never comes.
+            errors="replace",
             bufsize=1,
             universal_newlines=True,
             creationflags=creationflags,

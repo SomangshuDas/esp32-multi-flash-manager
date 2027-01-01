@@ -30,6 +30,7 @@ from app.flash_engine.security_manager import validate_security_settings
 from app.models.device_model import DeviceConfig
 from app.ui.provision_confirm_dialog import confirm_irreversible_burn
 from app.utilities.constants import STATUS_COLORS, STATUS_WAITING
+from app.utilities.telemetry import TelemetryEvent, record_event
 from app.workers.security_worker import ProvisionWorker
 
 
@@ -119,6 +120,12 @@ class ProvisionDialog(QDialog):
 
     def _on_finished(self, _device_id: str, success: bool, message: str, _duration: float) -> None:
         self.start_button.setEnabled(True)
+        # A single-device run counts as a provisioning batch of one, with the
+        # same counters-only payload as BatchProvisionDialog (opt-in, local).
+        record_event(
+            TelemetryEvent.PROVISION_BATCH_FINISHED,
+            {"succeeded": 1 if success else 0, "failed": 0 if success else 1},
+        )
         if success:
             QMessageBox.information(self, "Provisioning Complete", message)
         else:

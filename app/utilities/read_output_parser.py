@@ -53,6 +53,9 @@ _EFUSE_FIELDS_OF_INTEREST = (
     ("DISABLE_DL_DECRYPT", "Download-Mode Decrypt Disabled"),
     ("DISABLE_DL_CACHE", "Download-Mode Cache Disabled"),
     ("JTAG_DISABLE", "JTAG Disabled"),
+    ("DIS_PAD_JTAG", "JTAG Disabled"),
+    ("DIS_DOWNLOAD_MANUAL_ENCRYPT", "Download-Mode Encrypt Disabled"),
+    ("WAFER_VERSION_MAJOR", "Wafer Revision (major)"),
     ("CHIP_VER", "Chip Revision"),
     ("WAFER_VERSION", "Wafer Revision"),
     ("FLASH_CAP", "Flash Capacity Code"),
@@ -67,7 +70,9 @@ _EFUSE_FIELDS_OF_INTEREST = (
 # app/controllers/flash_controller.py, which scans a normal flashing run's
 # own log output for it to capture device traceability (see
 # extract_mac_address()) without needing a separate Read operation.
-_MAC_ADDRESS_PATTERN = r"mac(?:\s*address)?:\s*([0-9a-f:]{17})"
+# The trailing lookahead skips the 8-byte EUI-64 "MAC:" line that C5/C6/H2
+# chips print first, so the 6-byte "BASE MAC:" line that follows is used.
+_MAC_ADDRESS_PATTERN = r"mac(?:\s*address)?:\s*([0-9a-f:]{17})(?![0-9a-f:])"
 
 
 def _clean_lines(raw_text: str) -> list[str]:
@@ -91,7 +96,7 @@ def _first_match(pattern: str, lines: list[str], flags: int = re.IGNORECASE) -> 
 def _parse_chip_info(lines: list[str]) -> list[tuple[str, str]]:
     rows: list[tuple[str, str]] = []
 
-    chip_line = _first_match(r"chip is\s+(.+?)(?:\s*\(revision|\s*$)", lines)
+    chip_line = _first_match(r"chip type:\s*(.+?)(?:\s*\(revision|\s*$)", lines)
     if chip_line:
         rows.append(("Chip Model", chip_line))
 
@@ -103,7 +108,7 @@ def _parse_chip_info(lines: list[str]) -> list[tuple[str, str]]:
     if features:
         rows.append(("Features", features))
 
-    crystal = _first_match(r"crystal is\s+(.+)", lines)
+    crystal = _first_match(r"crystal frequency:\s*(.+)", lines)
     if crystal:
         rows.append(("Crystal Frequency", crystal))
 
@@ -137,9 +142,9 @@ def _parse_flash_id(lines: list[str]) -> list[tuple[str, str]]:
     if flash_type:
         rows.append(("Flash Type (eFuse)", flash_type))
 
-    voltage = _first_match(r"flash voltage set by eFuse to\s*(.+)", lines)
+    voltage = _first_match(r"flash voltage set by [^:]+:\s*(.+)", lines)
     if voltage:
-        rows.append(("Flash Voltage (eFuse)", voltage))
+        rows.append(("Flash Voltage", voltage))
 
     return rows
 
@@ -154,14 +159,15 @@ def _parse_security_info(lines: list[str]) -> list[tuple[str, str]]:
     for pattern, label in (
         (r"secure_boot_en\s*[:=]\s*(\w+)", "Secure Boot Enabled"),
         (r"secure boot\s*[:=]\s*(\w+)", "Secure Boot Enabled"),
-        (r"flash_crypt_cnt\s*[:=]\s*(\w+)", "Flash Encryption Counter"),
+        (r"crypt count \((?:spi_boot|flash)_crypt_cnt\):\s*(\w+)", "Flash Encryption Counter"),
         (r"flash encryption\s*[:=]\s*(\w+)", "Flash Encryption"),
-        (r"secure_boot_aggressive_revoke\s*[:=]\s*(\w+)", "Secure Boot Aggressive Revoke"),
+        (r"secure boot aggressive key revocation:\s*(\w+)", "Secure Boot Aggressive Revoke"),
         (r"secure_download_mode\s*[:=]\s*(\w+)", "Secure Download Mode"),
-        (r"jtag_disabled?\s*[:=]\s*(\w+)", "JTAG Disabled"),
-        (r"dl_encrypt_disabled?\s*[:=]\s*(\w+)", "Download-Mode Encrypt Disabled"),
-        (r"dl_decrypt_disabled?\s*[:=]\s*(\w+)", "Download-Mode Decrypt Disabled"),
-        (r"chip id:\s*(0x[0-9a-f]+)", "Chip ID"),
+        (r"^jtag:\s*(.+)", "JTAG"),
+        (r"^dcache in uart download mode:\s*(\w+)", "Download-Mode Dcache"),
+        (r"^icache in uart download mode:\s*(\w+)", "Download-Mode Icache"),
+        (r"^usb access:\s*(\w+)", "USB Access"),
+        (r"chip id:\s*(\w+)", "Chip ID"),
         (r"api version:\s*(\w+)", "Security Info API Version"),
     ):
         value = _first_match(pattern, lines)

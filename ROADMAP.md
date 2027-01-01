@@ -20,12 +20,13 @@ are, not by priority.
 **What it would do:** browse and pull firmware binaries directly from a
 configured GitHub Releases repository (or similar) from inside the app,
 instead of the operator downloading a `.bin` externally and pointing
-"Add Firmware" at it.
+**Add BIN...** at it.
 
 **Design sketch:** `app/utilities/update_checker.py` already implements
 the GitHub Releases API polling and asset-selection pattern this would
-reuse (auth-free public API calls, asset filtering, download-with-
-progress); the new pieces are a repository-picker (or a configured
+reuse (auth-free public API calls and asset filtering — it currently only
+chooses an asset URL and opens it in the browser, so downloading with
+progress would be new work too); the new pieces are a repository-picker (or a configured
 default in Settings), a release/asset browser dialog, and wiring a
 downloaded asset into the existing `FirmwareEntry` flow. Scope
 questions to resolve before building this: which repositories are
@@ -48,17 +49,16 @@ to a real collection endpoint instead of only writing them locally.
 **Why this is separate from "add telemetry" (already shipped):**
 standing up a backend is an infrastructure and policy decision (hosting,
 retention period, who has access to the data, a public disclosure of
-exactly where it goes) that shouldn't be bundled into the same change
-that added the opt-in toggle and local recording. `record_event()` in
-`app/utilities/telemetry.py` is the single call site a future release
-would extend to also POST the same payload to a configured endpoint.
+exactly where it goes) that shouldn't be bundled with the opt-in toggle
+and local recording. `record_event()` in `app/utilities/telemetry.py` is
+the single function a future release would extend to also POST the same payload to a configured endpoint.
 
 ## Accessibility: full screen-reader audit
 
 **What it would do:** a dedicated pass with an actual screen reader
 (NVDA/Narrator/VoiceOver/Orca) against every dialog and panel, beyond
-the incremental `setAccessibleName()` additions made to the Settings
-dialog in a previous release (see `docs/ACCESSIBILITY.md`).
+the explicit `setAccessibleName()` calls on the Settings dialog (see
+`docs/ACCESSIBILITY.md`).
 
 **Design sketch:** no code changes required to start — this is testing
 effort more than design work. `docs/ACCESSIBILITY.md`'s "Known gaps"

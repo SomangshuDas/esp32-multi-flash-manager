@@ -26,7 +26,7 @@ What you expected to happen instead.
 - `esptool` version: [`pip show esptool`, if running from source]
 
 **Logs**
-Attach the relevant excerpt from the app's rotating log files (see §8 of
+Attach the relevant excerpt from the app's rotating log files (see §7 of
 `docs/DEVELOPER_DOCUMENTATION.md` for their location).
 
 > ⚠️ **Before attaching logs or screenshots, please redact:** real device

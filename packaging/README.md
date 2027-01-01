@@ -14,7 +14,7 @@ file from the file manager (Explorer/Finder/Nautilus, etc.) launches
 ESP32 Multi Flash Manager directly with that project loaded. (The older
 pre-rename `.efmproj` extension and its whole fallback-read/forced-
 migration compatibility path were discontinued in 1.0.0 — only `.emfm`
-is recognized anywhere now.)
+is recognized anywhere.)
 
 This is driven by `.github/workflows/release.yml`, which runs the
 matching script for each OS whenever a `v*.*.*` tag is pushed and attaches
@@ -78,7 +78,10 @@ normal, professional installer for that OS:
 - **Windows**: [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`ISCC.exe`
   on `PATH`, or installed at its default location).
 - **macOS**: Xcode command line tools (for `sips`/`iconutil`, already
-  present on GitHub's `macos-latest` runners).
+  present on GitHub's `macos-latest` runners). `resources/icons/app_icon.icns`
+  is committed; it is only regenerated (by `macos/make_icns.sh`, which
+  prefers `rsvg-convert` from `brew install librsvg` over `sips`) if it is
+  missing or `app_icon.svg` changes.
 - **Linux**: `librsvg2-bin` (for `rsvg-convert`, used to rasterize the app
   icon). `appimagetool` is downloaded automatically if not already on
   `PATH`.

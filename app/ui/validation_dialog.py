@@ -23,8 +23,8 @@ class ValidationReportDialog(QDialog):
         """`dry_run` controls the dialog's framing (title/buttons). If not
         given explicitly it's read off `report.dry_run` -- ValidationReport
         already carries that flag when it came from a
-        validate_devices(..., dry_run=True) call (see ROADMAP.md's
-        "Dry-run / pre-flight simulation mode" entry). A dry run is purely
+        validate_devices(..., dry_run=True) call (see CHANGELOG.md's
+        [0.15.0] entry, "Dry-run / pre-flight simulation mode"). A dry run is purely
         informational (it isn't gating an Upload click), so it always shows
         a single Close button regardless of whether errors were found."""
         super().__init__(parent)

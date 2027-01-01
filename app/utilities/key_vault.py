@@ -20,7 +20,7 @@ Fails soft everywhere: any backend/platform without a working keychain
 (headless Linux with no Secret Service daemon, a locked-down machine,
 `keyring` not installed, etc.) makes every function here a no-op that
 returns False/None rather than raising, so a build without a usable
-keychain still works exactly as before (key file on disk only).
+keychain still works exactly the same (key file on disk only).
 """
 
 from __future__ import annotations

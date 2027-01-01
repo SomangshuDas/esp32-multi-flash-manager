@@ -3,7 +3,7 @@ Tests for MainWindow's Edit -> Undo/Redo wiring, Tools -> Validate Bench
 (Dry Run)..., and Devices -> Import Firmware Bundle (.zip)... -- the
 UI-level glue for the features implemented in
 app/controllers/device_controller.py, app/flash_engine/validator.py, and
-app/project_manager/zip_manifest_import.py (see ROADMAP.md).
+app/project_manager/zip_manifest_import.py (see CHANGELOG.md's [0.15.0] entry).
 """
 
 from __future__ import annotations
@@ -286,7 +286,7 @@ class TestUndoDepthSetting:
 class TestPerDeviceEditUndoTracking:
     """Rename / any Device Settings field / Firmware Additions / Security
     changes made through the per-device panels (not Batch Edit) must be
-    undoable too -- previously only the four bulk operations were."""
+    undoable, like the bulk operations."""
 
     def test_selecting_a_device_captures_a_baseline(self, main_window):
         window = main_window

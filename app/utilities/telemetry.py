@@ -8,7 +8,7 @@ WHAT THIS DOES
 When enabled (Settings -> Privacy -> "Share anonymous usage & crash data",
 OFF by default), the app records a small number of coarse events --
 things like "a flash batch finished" or "an unhandled exception occurred"
--- to a local, rotating JSON-lines file under the app-data folder
+-- to a local, size-capped JSON-lines file under the app-data folder
 (TELEMETRY_LOG_FILENAME). Each event carries only:
 
     - a random per-install client id (generated once, stored in
@@ -27,8 +27,8 @@ This build does not transmit telemetry over the network anywhere. Events
 are written locally only. Shipping a real collection backend is a
 separate, larger decision (choosing/standing up an endpoint, a retention
 policy, a privacy-facing disclosure of where data actually goes) that is
-out of scope for this change -- see ROADMAP.md. record_event() is the
-single call site a future release would extend to also POST the same
+not part of this module -- see ROADMAP.md. record_event() is the
+single function a future release would extend to also POST the same
 payload to a configured endpoint; nothing else in the app needs to
 change.
 
@@ -101,6 +101,13 @@ def is_enabled() -> bool:
 
 def _telemetry_path() -> Path:
     return get_app_data_dir() / TELEMETRY_LOG_FILENAME
+
+
+def telemetry_folder() -> Path:
+    """The folder that holds (or will hold) telemetry_events.jsonl: the
+    app's per-user data folder, one level above the `logs` folder. Used by
+    Settings -> "Show Local Telemetry Folder"."""
+    return _telemetry_path().parent
 
 
 def _truncate_if_needed(path: Path) -> None:

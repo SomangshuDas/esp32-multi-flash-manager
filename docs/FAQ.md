@@ -1,6 +1,6 @@
 # Frequently Asked Questions
 
-A quick-reference companion to `docs/USER_MANUAL.md` §24
+A quick-reference companion to `docs/USER_MANUAL.md` §23
 "Troubleshooting" — that section covers step-by-step fixes for specific
 symptoms; this page answers the shorter questions that come up before
 you've hit a problem.

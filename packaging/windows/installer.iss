@@ -44,7 +44,7 @@
 ; for manual/local builds. Keep that default in sync if you bump it there.
 
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.2.0"
 #endif
 
 #define AppName "ESP32 Multi Flash Manager"
@@ -124,10 +124,9 @@ Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; Tasks: deskto
 
 [Registry]
 ; File association for .emfm -> our ProgId, only when the "associate"
-; task is checked. Written under HKCU so it needs no elevation beyond what
-; the installer already has, and is cleanly removed on uninstall — this
-; also means the association is per-user, matching the per-user/per-machine
-; install choice above.
+; task is checked. Written under HKCU, so it needs no elevation and is
+; removed on uninstall. It therefore applies to the user who ran Setup,
+; even for an "install for all users" install.
 Root: HKCU; Subkey: "Software\Classes\{#ProjectExt}"; ValueType: string; ValueName: ""; ValueData: "{#ProgId}"; Flags: uninsdeletevalue; Tasks: associate
 Root: HKCU; Subkey: "Software\Classes\{#ProgId}"; ValueType: string; ValueName: ""; ValueData: "ESP32 Multi Flash Manager Project"; Flags: uninsdeletekey; Tasks: associate
 Root: HKCU; Subkey: "Software\Classes\{#ProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\app_icon.ico"; Tasks: associate

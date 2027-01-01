@@ -14,8 +14,7 @@ folder (SETTINGS_KEY_READ_DEFAULT_LOCATION) the user can override per-read
 via Browse..., falling back to the user's home folder the first time.
 
 Results are shown in two tabs: **Log** is the complete, unmodified
-esptool/espefuse output (identical to every prior release of this
-dialog), and **Summary** is a best-effort, human-friendly key/value
+esptool/espefuse output, and **Summary** is a best-effort, human-friendly key/value
 rendering of that same output produced by
 app/utilities/read_output_parser.py -- e.g. "Chip Model: ESP32-D0WDQ6"
 instead of scrolling through raw chip-id/flash-id/summary/

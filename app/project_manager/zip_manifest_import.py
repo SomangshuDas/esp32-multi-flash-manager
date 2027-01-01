@@ -38,7 +38,8 @@ columns (case-insensitive; see ZIP_MANIFEST_COLUMNS in constants.py):
     address         - flash address for this file, e.g. "0x10000"
                        (optional -- falls back to the same well-known
                        KNOWN_FIRMWARE_ADDRESSES lookup auto_detect.py uses
-                       for recognized filenames, or "0x0" if unrecognized)
+                       for recognized filenames, or "0x0" if unrecognized;
+                       a bootloader.bin gets its chip's own offset)
     enabled         - "true"/"false" (optional, defaults to true)
 
 Untrusted-input hardening: a .zip bundle can arrive from anywhere (email,
@@ -267,8 +268,8 @@ def _apply_row(
                 device.tags.append(tag)
 
     if resolved.name.lower() == "bootloader.bin":
-        # See resolve_bootloader_address(): ESP32-S3 needs 0x0, not the
-        # classic 0x1000 -- this device's chip_type is already known by
+        # See resolve_bootloader_address(): the offset depends on the
+        # chip -- this device's chip_type is already known by
         # now (set above, from this row or an earlier one for the same
         # device_name).
         default_address = resolve_bootloader_address(device.chip_type)

@@ -3,7 +3,7 @@ name: Release
 # Builds the app on Windows, macOS, and Linux and attaches BOTH the raw
 # PyInstaller output and a proper double-click installer for each OS
 # (see packaging/README.md) to a GitHub Release whenever a version tag
-# (e.g. v0.1.0) is pushed. The installers are what register the .emfm
+# (e.g. v1.2.0) is pushed. The installers are what register the .emfm
 # file association; the raw binaries remain for anyone who just wants a
 # portable executable with no OS integration.
 
@@ -63,7 +63,7 @@ jobs:
         if: runner.os == 'Windows'
         run: choco install innosetup -y
 
-      # --- Raw PyInstaller build (unchanged asset, kept for portability) ---
+      # --- Raw PyInstaller build (kept for portability) ---
 
       - name: Build with PyInstaller (Windows)
         if: runner.os == 'Windows'
@@ -77,17 +77,34 @@ jobs:
           --collect-all espefuse
           run.py
 
+      - name: Ensure macOS app icon (.icns) exists and is valid
+        if: runner.os == 'macOS'
+        run: |
+          # resources/icons/app_icon.icns is committed. If it is ever missing,
+          # regenerate it from the SVG; either way, fail the build loudly
+          # instead of silently producing an app without the icon.
+          if [ ! -s resources/icons/app_icon.icns ]; then
+            echo "app_icon.icns missing, generating it from app_icon.svg"
+            brew install librsvg
+            bash packaging/macos/make_icns.sh
+          fi
+          test -s resources/icons/app_icon.icns || { echo "::error::resources/icons/app_icon.icns is missing or empty"; exit 1; }
+          [ "$(head -c 4 resources/icons/app_icon.icns)" = "icns" ] || { echo "::error::resources/icons/app_icon.icns is not a valid .icns file"; exit 1; }
+
       - name: Build with PyInstaller (macOS)
         if: runner.os == 'macOS'
         run: >
           pyinstaller --noconfirm --windowed --onefile
           --name ESP32MultiFlashManager
+          --icon resources/icons/app_icon.icns
           --add-data "resources:resources"
           --collect-all esptool
           --collect-all espsecure
           --collect-all espefuse
           run.py
 
+      # No --icon on Linux: PyInstaller does not embed an icon in ELF binaries;
+      # the icon comes from the .desktop entry / AppImage (see packaging/linux).
       - name: Build with PyInstaller (Linux)
         if: runner.os == 'Linux'
         run: >

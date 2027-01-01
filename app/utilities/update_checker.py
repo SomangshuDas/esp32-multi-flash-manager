@@ -100,8 +100,8 @@ def _parse_version(version: str) -> tuple[tuple[int, ...], tuple[int, ...]]:
     pre-release tags *below* their corresponding plain release, e.g.
     "1.2.3-rc1" < "1.2.3".
 
-    Naively extracting every digit group via regex (the previous
-    implementation) parsed "v1.2.3-rc1" as (1, 2, 3, 1) -- which sorts as
+    Naively extracting every digit group via regex would parse
+    "v1.2.3-rc1" as (1, 2, 3, 1) -- which sorts as
     *newer* than the plain "1.2.3" release (1, 2, 3), the opposite of
     correct semver-ish ordering. This splits the numeric release core
     from any "-suffix" first, so a pre-release suffix only ever makes a
@@ -149,8 +149,8 @@ def _version_sort_key(version: str) -> tuple:
 
 
 def is_newer(remote_version: str, local_version: str = APP_VERSION) -> bool:
-    """True if `remote_version` (e.g. 'v0.11.0', '0.11.0', or a pre-release
-    tag like '0.11.0-rc1') is strictly newer than `local_version`,
+    """True if `remote_version` (e.g. 'v1.2.0', '1.2.0', or a pre-release
+    tag like '1.2.0-rc1') is strictly newer than `local_version`,
     correctly ranking pre-release tags below their plain release."""
     return _version_sort_key(remote_version) > _version_sort_key(local_version)
 
@@ -198,10 +198,10 @@ def check_for_update() -> UpdateInfo | None:
     if not raw_tag or not is_newer(raw_tag):
         return None
 
-    # GitHub tag names are "v"-prefixed (e.g. "v0.11.0"). Callers that display
+    # GitHub tag names are "v"-prefixed (e.g. "v1.2.0"). Callers that display
     # this value prepend their own "v" (e.g. f"v{info.version}"), so strip
     # the prefix here rather than storing it raw -- otherwise the UI ends up
-    # showing a doubled "vv0.11.0".
+    # showing a doubled "vv1.2.0".
     remote_version = raw_tag.lstrip("vV")
 
     page_url = payload.get("html_url", _RELEASES_PAGE_URL)

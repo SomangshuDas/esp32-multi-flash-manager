@@ -211,11 +211,11 @@ class _FakeFlashController:
 
 class TestBusyDeviceGuard:
     """
-    Traceability bug fix: apply_to_all/apply_to_selected/
-    apply_firmware_to_devices used to mutate a DeviceConfig regardless of
-    whether FlashController.is_busy() was true for it. Because FlashWorker
-    holds a live reference to that same object, renaming a device or
-    reassigning its port mid-flash via Batch Edit made the resulting
+    Traceability guard: apply_to_all/apply_to_selected/
+    apply_firmware_to_devices must not mutate a DeviceConfig that
+    FlashController.is_busy() reports as mid-flash. FlashWorker holds a
+    live reference to that same object, so renaming a device or
+    reassigning its port mid-flash via Batch Edit would make the resulting
     history entry reflect the new values rather than what was actually
     flashed. These tests confirm the guard closes that race.
     """
@@ -358,8 +358,8 @@ class TestSetProject:
 
 
 class TestUndoRedoIntegration:
-    """DeviceController wires the four bulk mutation operations (Batch
-    Edit, bulk removal, Assign Firmware Set, CSV import) through
+    """DeviceController wires its device-mutating operations (add, remove,
+    duplicate, Batch Edit, Assign Firmware Set, CSV/bundle import) through
     UndoStack -- see app/controllers/undo_stack.py."""
 
     def _entries(self):
@@ -504,8 +504,8 @@ class TestUndoRedoIntegration:
 
 class TestPreviewHelpers:
     """Read-only diff/preview helpers backing the Batch Edit and Assign
-    Firmware Set confirmation dialogs -- see ROADMAP.md's "Diff / preview
-    step" entry. These must never mutate project state."""
+    Firmware Set confirmation dialogs -- see CHANGELOG.md's [0.15.0] entry
+    ("Diff / preview step"). These must never mutate project state."""
 
     def test_preview_field_change_reports_only_devices_that_would_change(self, controller):
         a = controller.add_device("A")
@@ -667,7 +667,7 @@ class TestPushDeviceEditUndo:
 
 class TestAddRemoveDuplicateAreUndoable:
     """add_device/remove_device/duplicate_device must each push their own
-    undo entry -- previously only the four *bulk* operations did."""
+    undo entry, like the bulk operations."""
 
     def test_add_device_is_undoable(self, controller):
         controller.add_device("A")

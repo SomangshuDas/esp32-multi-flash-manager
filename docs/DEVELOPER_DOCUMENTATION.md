@@ -4,13 +4,16 @@ This document is for engineers extending or maintaining the codebase.
 
 ## 1. Design principles
 
-1. **Strict MVC.** `app/models` contains plain dataclasses with zero Qt
+1. **MVC layering.** `app/models` contains plain dataclasses with zero Qt
    imports — they're trivially unit-testable and JSON-serializable.
    `app/controllers` are `QObject`s that own no widgets, only emit Qt
-   `Signal`s and expose plain methods. `app/ui` widgets only ever call
-   controller methods and connect to controller signals — they never call
-   into `flash_engine`, `project_manager`, `firmware_manager`, or
-   `device_manager` directly.
+   `Signal`s and expose plain methods. `app/ui` widgets go through
+   controller methods and signals for everything stateful (flashing,
+   provisioning, project save/load) and only call stateless helpers in
+   `flash_engine`, `project_manager`, `firmware_manager` and
+   `device_manager` directly (validators, firmware auto-detection, profile
+   and merge-bin helpers, port scanning, the recent-projects list) — they
+   never launch `esptool`, `espsecure` or `espefuse` themselves.
 2. **Out-of-process flashing.** `esptool` is invoked as a subprocess
    (`python -m esptool ...`), never imported and called in-process. This
    isolates the GUI from esptool's `sys.exit()` calls and `\r`-based
@@ -74,21 +77,22 @@ This document is for engineers extending or maintaining the codebase.
 | `app/models/device_model.py` | `DeviceConfig` (persisted config) + `DeviceRuntimeState` (transient progress/status, not persisted) |
 | `app/models/firmware_model.py` | `FirmwareEntry`: one `.bin` + address + MD5/size/missing-flag (all three derived from disk by `refresh()`; size and MD5 are never persisted) |
 | `app/models/project_model.py` | `ProjectModel`: the full save-file contents |
-| `app/models/history_model.py` | `HistoryEntry` (now with `id`/`device_id`/`mac_address`/`qc_status`) + CSV export helper |
+| `app/models/history_model.py` | `HistoryEntry` (with `id`/`device_id`/`mac_address`/`qc_status`) + CSV export helper |
 | `app/controllers/device_controller.py` | CRUD + search + batch-edit over the device list |
-| `app/controllers/undo_stack.py` | `UndoStack`/`UndoEntry`: bounded, whole-device-list-snapshot undo/redo backing `DeviceController`'s four bulk mutation operations |
+| `app/controllers/undo_stack.py` | `UndoStack`/`UndoEntry`: bounded, whole-device-list-snapshot undo/redo backing every undoable `DeviceController` mutation |
 | `app/controllers/flash_controller.py` | Spins up/tracks `FlashWorker`s, aggregates batch completion, emits history entries |
 | `app/controllers/provision_controller.py` | Batch counterpart of `flash_controller.py`: spins up/tracks `ProvisionWorker`s across multiple devices at once, same parallel-cap/queue design |
-| `app/controllers/project_controller.py` | New/open/save/save-as, missing-firmware detection on load |
+| `app/controllers/project_controller.py` | New/open/save/save-as/rename, missing-firmware detection on load, autosave and crash-recovery routing |
 | `app/flash_engine/esptool_wrapper.py` | `FlashCommandBuilder` (DeviceConfig → argv) + `FlashProcess` (subprocess wrapper) + `parse_progress_line` |
 | `app/flash_engine/validator.py` | Pure, offline pre-upload validation (duplicate/invalid/overlapping addresses, port availability, etc.) → `ValidationReport` |
 | `app/project_manager/project_io.py` | `.emfm` project I/O: atomic (temp-file + `os.replace`) save/load, `schema_version` migration on load and re-stamping on every save, advisory cross-process/cross-machine locking (hidden sidecar), firmware-path relativization, crash-recovery autosave slot, and the recent-projects list (via `app_settings.py`) |
 | `app/project_manager/csv_import.py` | CSV → `list[DeviceConfig]` device import, skip-bad-row-not-whole-file error model |
 | `app/project_manager/zip_manifest_import.py` | `.zip` (firmware binaries + manifest CSV) → `list[DeviceConfig]` with firmware pre-assigned; zip-slip-safe extraction, size/row caps |
 | `app/device_manager/port_scanner.py` | pyserial wrapper: `list_available_ports()` |
-| `app/firmware_manager/auto_detect.py` | Folder → `list[FirmwareEntry]` with known-address assignment (bootloader.bin's default address is chip-aware — 0x0 on ESP32-S3, 0x1000 elsewhere; see `resolve_bootloader_address()`) |
+| `app/firmware_manager/auto_detect.py` | Folder → `list[FirmwareEntry]` with known-address assignment (bootloader.bin's default address follows the chip, read from esptool's chip definitions; see `resolve_bootloader_address()` and `apply_bootloader_address()`) |
 | `app/firmware_manager/profiles.py` | Named, reusable firmware+settings bundles, stored as JSON in app-data |
 | `app/workers/flash_worker.py` | `QThread` that drives one device's `esptool` subprocess |
+| `app/workers/merge_worker.py` | `MergeWorker`: `QThread` that runs `esptool merge-bin` for the Merge Bins dialog, so a slow merge never freezes the GUI and can be cancelled |
 | `app/workers/port_watcher.py` | `QTimer`-polled COM port connect/disconnect detection |
 | `app/logging_setup/logger.py` | Rotating file handlers: application/flash/error/debug logs, plus an optional 5th structured `events.jsonl` handler (`JsonLinesFormatter`) gated by Settings → Diagnostics |
 | `app/utilities/diagnostics.py` | `export_diagnostics_bundle()`: one-click zip of all current log files + app/OS/Python/esptool version info, for Help → Export Diagnostics Bundle... |
@@ -98,7 +102,7 @@ This document is for engineers extending or maintaining the codebase.
 | `app/utilities/helpers.py` | Pure functions: MD5, human-readable sizes/durations, hex address validation, ... |
 | `app/utilities/update_checker.py` | GitHub Releases polling + portable-vs-installer asset selection (`is_portable_build()`) |
 | `app/utilities/shortcuts.py` | User-customisable keyboard shortcuts: defaults + `AppSettings` overrides + duplicate detection |
-| `app/firmware_manager/bin_merge.py` | Merge Bins: pre-merge validation (`validate_merge_entries`) + running `esptool merge-bin` (`run_merge`) |
+| `app/firmware_manager/bin_merge.py` | Merge Bins: pre-merge validation (`validate_merge_entries`) + a synchronous `esptool merge-bin` helper (`run_merge`, kept for non-GUI callers and tests; the Merge Bins dialog runs merges through `MergeWorker`) |
 | `app/flash_engine/security_manager.py` | `SecurityCommandBuilder` (`DeviceConfig` → `espsecure`/`espefuse` argv) + offline key-gen/signing runners + `validate_security_settings()` + `parse_security_state_from_output()` |
 | `app/workers/security_worker.py` | `ProvisionWorker`: `QThread` that generates any requested keys then burns the requested eFuses for one device |
 | `app/workers/read_worker.py` | `ReadWorker`: `QThread` for the read-only Chip Info / Flash ID / eFuse Summary / Security Info / Read Flash Region operations |
@@ -116,14 +120,21 @@ This document is for engineers extending or maintaining the codebase.
 | `app/utilities/key_hashing.py` | Salted, stretched PBKDF2-HMAC-SHA256 hashing for the Interface Lock unlock key, with transparent verify-and-upgrade of a hash produced by the old unsalted single-round SHA-256 scheme |
 | `app/utilities/key_vault.py` | Optional, best-effort mirroring of freshly generated flash-encryption/secure-boot key material into the OS's own keychain (via the `keyring` package), alongside the key file that's always written regardless |
 | `app/utilities/read_output_parser.py` | Pure text-in/rows-out parser turning raw `esptool`/`espefuse` Read Device output into the Read Device dialog's friendly **Summary** rows; the **Log** tab always shows the unmodified original output alongside it |
+| `app/ui/dashboard.py` | Compact stats bar at the top of the main window: total / connected / disconnected / ready / uploading / failed / completed device counts |
+| `app/ui/live_console.py` | `LiveConsoleWidget`: per-device "View Live Output" window with pause/resume, search, copy, save and clear |
+| `app/ui/profile_dialog.py` | `ProfileDialog`: apply, save, import, export or delete named Firmware Profiles |
+| `app/ui/validation_dialog.py` | `ValidationReportDialog`: lists every pre-upload validation error and warning; errors block the upload |
+| `app/ui/widgets.py` | Small reusable custom widgets shared by several panels |
 | `app/ui/*.py` | Qt widgets/dialogs — see file docstrings for each |
 
 ## 2a. Architecture diagram
 
-High-level data/control flow for a typical flash batch. UI widgets never
-talk to workers directly — every operation goes through a controller,
-which owns the parallel-worker pool and is the only thing that mutates
-the project model.
+High-level data/control flow. Flashing and provisioning always go
+through a controller, which owns the parallel-worker pool and queues
+anything beyond the cap; the Read Flash / eFuse / Chip Info and Merge Bins
+dialogs each start a single `ReadWorker` / `MergeWorker` of their own
+(they are read-only or offline, so there is no pool to manage). Project
+state is only mutated by the controllers.
 
 ```mermaid
 flowchart TD
@@ -131,6 +142,8 @@ flowchart TD
         MW[MainWindow]
         DP[DevicePanel]
         FP[FirmwarePanel]
+        RDD[ReadDeviceDialog]
+        MBD[MergeBinDialog]
     end
 
     subgraph Controllers["app/controllers/*.py"]
@@ -140,11 +153,12 @@ flowchart TD
         PJC[ProjectController]
     end
 
-    subgraph Workers["app/workers/*.py (QThread pool, capped at\nMAX_PARALLEL_FLASHES / MAX_PARALLEL_PROVISIONS)"]
-        FW[FlashWorker]
-        SW[ProvisionWorker]
-        RW[ReadWorker]
-        PW[PortWatcher]
+    subgraph Workers["app/workers/*.py"]
+        FW["FlashWorker (QThread)"]
+        SW["ProvisionWorker (QThread)"]
+        RW["ReadWorker (QThread)"]
+        MGW["MergeWorker (QThread)"]
+        PW["PortWatcher (QTimer, GUI thread)"]
     end
 
     subgraph Engine["app/flash_engine/*.py"]
@@ -159,24 +173,34 @@ flowchart TD
         SETTINGS[(settings.json)]
     end
 
-    MW --> DP --> DC
+    MW --> DP
     MW --> FP
-    DC --> PJC --> PROJ
-    FP --> FC
-    FC -->|"queues beyond the cap\n(STATUS_QUEUED)"| FW
-    FC --> VAL
+    MW --> DC
+    MW --> FC
+    MW --> PC
+    MW --> PJC
+    MW -->|"pre-upload / dry-run validation"| VAL
+    MW --> RDD --> RW
+    FP --> MBD --> MGW
+    PJC --> PROJ
+    FC -->|"capped at Max Parallel Flashes;\nthe rest are STATUS_QUEUED"| FW
+    PC -->|"capped at Max Parallel Provisions"| SW
     FW --> ETW -->|subprocess| ESPTOOL[esptool CLI]
-    PC --> SW --> SEC -->|subprocess| ESPTOOL
-    PW -.->|"port scan interval\n(configurable)"| DC
+    MGW --> ETW
+    RW --> ETW
+    RW --> SEC
+    SW --> ETW
+    SW --> SEC -->|subprocess| ESPTOOL
+    PW -.->|"port scan interval\n(configurable)"| MW
     FW --> LOGS
     SW --> LOGS
     MW -->|Settings dialog| SETTINGS
 ```
 
-Every worker (`FlashWorker`, `ProvisionWorker`, `ReadWorker`) is a
+`FlashWorker`, `ProvisionWorker`, `ReadWorker` and `MergeWorker` are each a
 `QThread` wrapping a synchronous `esptool`/`espsecure`/`espefuse`
-subprocess; the controllers are what enforce the parallel-worker cap and
-queue anything beyond it, not the workers themselves.
+subprocess; for flashing and provisioning, the controllers (not the
+workers) enforce the parallel-worker cap and queue anything beyond it.
 
 ## 2b. Concurrency and scale limits
 
@@ -198,15 +222,13 @@ finish, so a batch of 40 devices against a cap of 8 just runs in waves
 rather than requiring the operator to split it into smaller batches
 manually.
 
-
-
-**Chip type is no longer a hardcoded list.** At startup, `MainWindow`
+**Chip type is not a hardcoded list.** At startup, `MainWindow`
 calls `app.utilities.chip_detect.detect_supported_chips()`, which imports
 `esptool.targets.CHIP_LIST` from the installed `esptool` package directly
 — so a newer esptool that adds a chip target shows up in every chip
 dropdown (`DeviceSettingsWidget`, `BatchEditDialog`, `MergeBinDialog`) and
 the validator's allow-list automatically, with no code change here. The
-`SUPPORTED_CHIPS` list in `constants.py` is now only the last-resort
+`SUPPORTED_CHIPS` list in `constants.py` is only the last-resort
 fallback used if that dynamic import fails (broken/missing esptool
 install) — don't rely on it being current.
 
@@ -218,7 +240,7 @@ different `esptool` command-line flag shape, in which case extend
 `FlashCommandBuilder` in `esptool_wrapper.py` (also used by
 `bin_merge.py` for `merge-bin`).
 
-## 4. Adding a new device setting
+## 3. Adding a new device setting
 
 1. Add the field (with a sensible default) to `DeviceConfig` in
    `app/models/device_model.py`, and to its `to_dict`/`from_dict`.
@@ -227,12 +249,12 @@ different `esptool` command-line flag shape, in which case extend
    `_commit`, and read/write it in `set_device`/`_commit`.
 3. If it should be flashable via `esptool`, add the corresponding flag in
    `FlashCommandBuilder.build_write_flash_args`.
-4. If it should be batch-editable, add an entry to `_FIELDS` in
-   `app/ui/batch_edit_dialog.py`.
+4. If it should be batch-editable, add an entry to the dict built by
+   `_build_fields()` in `app/ui/batch_edit_dialog.py`.
 5. If it should be validated, add a check in
    `app/flash_engine/validator.py`.
 
-## 5. Adding a new panel / dock
+## 4. Adding a new panel / dock
 
 Follow the pattern in `app/ui/history_panel.py`: a self-contained
 `QWidget` subclass that exposes whatever signals it needs and is wired up
@@ -240,7 +262,7 @@ inside `MainWindow._wire_signals()`. Add it to the main window with
 `QDockWidget` (see `_build_ui`) if it should be dockable/toggleable from
 the View menu.
 
-## 6. Plugin architecture (extension point)
+## 5. Plugin architecture (extension point)
 
 The codebase is deliberately organized so a plugin system can be added
 without restructuring: `MainWindow._wire_signals()` and `_build_ui()` are
@@ -254,15 +276,15 @@ exposed via controller signals/methods rather than being buried in
 private widget state, a plugin can hook into any of them without needing
 access to widget internals.
 
-## 7. Testing
+## 6. Testing
 
 A full `pytest` suite lives under `tests/`, mirroring `app/`'s package
 layout (`tests/models/`, `tests/controllers/`, `tests/workers/`, ...) —
-410 tests as of this writing, run on every push/PR by
+1,304 tests as of this writing, run on every push/PR by
 [`.github/workflows/test.yml`](../.github/workflows/test.yml) with
-coverage uploaded to Codecov (overall line coverage currently ~60%, with
-the Qt-free backend modules well above that and most of the remaining
-gap in `app/ui/*.py` dialogs and `main_window.py` — see the coverage
+coverage uploaded to Codecov (overall line coverage currently ~95%; the
+project target in `codecov.yml` is 90%, and the lowest-covered files are
+a few `app/ui/*.py` widgets and dialogs plus parts of `main_window.py` — see the coverage
 table `pytest` prints, or the Codecov report, for exactly which lines).
 
 Run it locally with:
@@ -290,7 +312,7 @@ Why the architecture makes this practical:
   `QObject`s but don't need a running event loop for their plain methods
   — only their signals need `QApplication` to exist, which `pytest-qt`
   handles) — see `tests/controllers/`.
-- `FlashWorker`/`ReadWorker`/`ProvisionWorker` run on real `QThread`s,
+- `FlashWorker`/`ReadWorker`/`ProvisionWorker`/`MergeWorker` run on real `QThread`s,
   which `coverage.py` cannot see into by default — each worker's `run()`
   is a thin trampoline that calls `propagate_trace_hook()`
   (`app/utilities/helpers.py`) before delegating to the real
@@ -301,10 +323,13 @@ Why the architecture makes this practical:
   flashing pipeline end-to-end against a fake `esptool` subprocess this
   way, and `tests/workers/test_flash_worker_speed.py` covers the
   throughput/ETA math the same route.
-- UI smoke-testing (`tests/ui/test_smoke.py`), Interface Lock
+- `tests/ui/` covers the main window and its handlers
+  (`test_main_window_handlers.py`), the dialogs and panels, undo/redo and
+  bundle import, and telemetry wiring, plus UI smoke-testing
+  (`tests/ui/test_smoke.py`), Interface Lock
   (`tests/ui/test_interface_lock.py`), and the busy-device guard on
   Batch Edit/Assign Firmware Set/Firmware Profiles
-  (`tests/ui/test_busy_device_guard.py`) all run headlessly under
+  (`tests/ui/test_busy_device_guard.py`) — all run headlessly under
   `QT_QPA_PLATFORM=offscreen`.
 - `tests/project_manager/test_project_io_fuzz.py` uses `hypothesis` to
   fuzz `.emfm` project-file parsing against malformed/edge-case
@@ -316,7 +341,7 @@ alongside it in the matching `tests/` subfolder rather than deferring
 testing to a follow-up — see `CONTRIBUTING.md`'s "Testing your change"
 section for the expectations on a pull request.
 
-## 8. Logging
+## 7. Logging
 
 Four rotating log files (5 MB × 5 backups each) live under the per-OS
 application-data directory returned by
@@ -358,14 +383,28 @@ no-op unless the user has opted in via Settings → Privacy. See that
 module's docstring and `docs/PRIVACY.md` for exactly what is (and is
 not) recorded, and note that this build never transmits telemetry over
 the network regardless of the setting — see `docs/PRIVACY.md` for why.
+The call sites are deliberately few and carry only counters or a class
+name: `main.main()` (`APP_STARTED`), the global exception hook
+(`UNHANDLED_EXCEPTION`, exception class name only), `ProjectController.
+open_project()` (`PROJECT_OPENED`, device count), `MainWindow`'s
+user-initiated Save / Save As (`PROJECT_SAVED`, device count — autosave is
+not counted), `MainWindow._on_batch_finished()` (`FLASH_BATCH_FINISHED`)
+and `BatchProvisionDialog._on_batch_finished()` / `ProvisionDialog._on_finished()`
+(`PROVISION_BATCH_FINISHED`; a single-device provisioning run counts as a
+batch of one), each with succeeded/failed counts. Nothing is recorded if
+the user cancels or validation/confirmation stops the run before the
+worker starts. `telemetry_events.jsonl` lives directly in
+`get_app_data_dir()` (`telemetry_folder()`), deliberately not inside the
+`logs` folder so it isn't included when logs are shared; Settings' "Show
+Local Telemetry Folder" button opens it.
 
-## 9. Cross-platform notes
+## 8. Cross-platform notes
 
 - **App-data / settings / logs**: `get_app_data_dir()` resolves to the
   correct native location per OS (see the table above) rather than a
   single Windows-shaped fallback — check that function first if you ever
   need to add another persisted file.
-- **Bundled resources (icons, themes)**: always resolve paths through
+- **Bundled resources (icons and other assets)**: always resolve paths through
   `resource_path()` in `app/utilities/helpers.py` instead of hardcoding
   `"resources/..."`. It transparently handles PyInstaller's `sys._MEIPASS`
   redirection so the same code works running from source and from a
@@ -374,16 +413,19 @@ the network regardless of the setting — see `docs/PRIVACY.md` for why.
   which already abstracts `COMx` (Windows) vs `/dev/ttyUSBx` /
   `/dev/cu.usbserial-*` (Linux/macOS) naming — no OS branching is needed
   in application code for port discovery.
-- **`esptool` subprocess launch**: `flash_engine/esptool_wrapper.py` only
-  branches on `sys.platform` once, to set `subprocess.CREATE_NO_WINDOW` on
+- **`esptool` subprocess launch**: the three modules that start a
+  subprocess (`flash_engine/esptool_wrapper.py`,
+  `flash_engine/security_manager.py` and `firmware_manager/bin_merge.py`)
+  branch on `sys.platform` only to set `subprocess.CREATE_NO_WINDOW` on
   Windows (there is no equivalent flag needed on macOS/Linux).
 - **CI**: `.github/workflows/build.yml` builds and smoke-tests the app on
-  `windows-latest`, `macos-latest`, and `ubuntu-latest` on every push, so a
-  platform regression is caught before it reaches a release.
+  `windows-latest`, `macos-latest`, and `ubuntu-latest` on every push and
+  pull request to `main` that touches more than docs, so a platform
+  regression is caught before it reaches a release.
   `.github/workflows/test.yml` separately runs the full `pytest` suite
-  (Linux only, headless) with coverage uploaded to Codecov — see §7.
+  (Linux only, headless) with coverage uploaded to Codecov — see §6.
 
-## 10. Known simplifications in this deliverable
+## 9. Known simplifications
 
 For transparency: the **transfer speed** column is a rolling-window
 estimate derived from esptool's own reported write-cursor position (the
@@ -402,15 +444,15 @@ asset matching both the current OS *and* the current build kind
 app never downloads or applies an update in place; installing is always
 left to the OS-native installer/DMG/AppImage flow.
 
-Several larger, self-contained features that were scoped for a future
-release instead of this one — an in-app firmware-repository browser, a
-zip+manifest bulk-flashing workflow, a "dry run" pre-flight simulation
-mode, a before/after diff preview for Batch Edit and Assign Firmware
-Set, and a full undo/redo command stack covering every mutating
-operation — are tracked with their design rationale in `ROADMAP.md`
-rather than shipped partially here.
+Larger, self-contained features that are planned but not yet built — an
+in-app firmware-repository browser, a telemetry collection backend, and a
+full screen-reader accessibility audit — are tracked with their design
+rationale in `ROADMAP.md` rather than shipped partially. (The zip+manifest
+bulk-flashing import, "dry run" pre-flight simulation, Batch Edit / Assign
+Firmware Set diff preview and undo/redo stack that used to be listed there
+shipped in 0.15.0; see `CHANGELOG.md`.)
 
-## 11. Assign Firmware Set to Devices, Serial Monitor & Interface Lock
+## 10. Assign Firmware Set to Devices, Serial Monitor & Interface Lock
 
 `Devices → Assign Firmware Set to Devices...`
 (`MainWindow._on_assign_firmware_set`) stamps one imported firmware
@@ -434,16 +476,16 @@ ports, each tracked by `MainWindow._serial_monitors: dict[str,
 SerialMonitorWidget]` keyed by port name (opening the same port twice
 just raises the existing window). `MainWindow._busy_ports()` refuses to
 open a monitor on a port that's mid-upload; conversely,
-`flash_engine.validator.validate_devices()`'s new `monitor_ports`
+`flash_engine.validator.validate_devices()`'s `monitor_ports`
 parameter (populated from `MainWindow._monitor_ports()`, i.e. only
 *connected* monitors) refuses to start an upload on a port that
 already has a Serial Monitor open, and reports which one to close.
 `_busy_ports()` is keyed off `FlashController.is_busy()` (a live,
 running `FlashWorker`), so the stall-timeout watchdog described above is
 also what guarantees this check can't stay permanently "busy" against a
-device that silently disconnected -- previously a hung worker never
-finished, so `is_busy()` stayed `True` forever and Serial Monitor
-refused to open on that port until the app was restarted.
+device that silently disconnected: without the watchdog a hung worker
+would never finish, `is_busy()` would stay `True` forever, and Serial
+Monitor would refuse to open on that port until the app was restarted.
 
 **Busy-device guards.** A device whose `runtime.status` is currently in
 `ACTIVE_STATUSES` (i.e. `FlashController.is_busy(device.id)` is `True`)
@@ -481,16 +523,16 @@ next time it's used successfully):
   `DeviceSettingsWidget.set_factory_locked()`, and
   `DevicePanel.set_deletion_locked()` disable the firmware list (Merge
   Bins included), all port/chip/flash-setting fields, and deleting
-  devices, and `self._factory_lock_actions` (Batch Edit, Assign Firmware
-  Set, Firmware Profiles) are disabled at the `QAction` level too.
+  devices, and `self._factory_lock_actions` (Undo, Redo, Batch Edit, Firmware
+  Profiles, Assign Firmware Set, the CSV and firmware-bundle imports, and
+  Provision Devices (Batch)) are disabled at the `QAction` level too;
+  `SecuritySettingsWidget.set_factory_locked()` covers the Security tab.
   Unlocking re-prompts for the key via `QInputDialog` — there's no
   overlay for this mode since the rest of the window is meant to stay
   usable.
 - **Full Lock** (`Tools → Lock Interface → Full Lock`,
-  `MainWindow._on_lock_interface` — the original "Lock
-  Interface" behaviour, moved into this submenu now that there are two
-  lock modes) disables the menu bar, every toolbar, every dock widget, the
-  central widget, and every `QAction` created via `MainWindow._add_action`
+  `MainWindow._on_lock_interface` — the full-window lock) disables the
+  menu bar, every toolbar, every dock widget, the central widget, and every `QAction` created via `MainWindow._add_action`
   (tracked in `self._all_actions` — disabling the container widgets alone
   does not stop a `QAction`'s window-level keyboard shortcut from still
   firing), and raises `app/ui/lock_overlay.py::LockOverlay` on top of the
@@ -507,7 +549,7 @@ next time it's used successfully):
 Both modes can be combined (Settings Lock active, then Full Lock on top);
 each is unlocked independently with the same key.
 
-## 12. Keyboard shortcut customisation
+## 11. Keyboard shortcut customisation
 
 Every customisable action has a stable `action_id` (see
 `app.utilities.constants.DEFAULT_SHORTCUTS` /
@@ -526,7 +568,7 @@ conflicting actions) until every key sequence is unique. On accept,
 Actions without an `action_id` (e.g. a toolbar-only duplicate of a menu
 action) keep a fixed, non-customisable shortcut.
 
-## 13. System Default theme
+## 12. System Default theme
 
 `app/utilities/constants.THEME_OPTIONS` is `["system", "dark", "light"]`,
 with `"system"` as `DEFAULT_THEME`. `"system"` is not itself a stylesheet
@@ -544,13 +586,12 @@ which connects `QGuiApplication.styleHints().colorSchemeChanged` to
 `_on_system_theme_changed()`; that handler re-applies the theme (which
 re-resolves `"system"`) only when `"system"` is the currently active
 preference, so it's a no-op if the user has explicitly picked Dark or
-Light. `View → Toggle Dark/Light Theme` (`MainWindow._toggle_theme`) is
-unchanged from before this feature: it flips between explicit Dark and
-Light only. Picking **System Default** is done from the Settings dialog's
+Light. `View → Toggle Dark/Light Theme` (`MainWindow._toggle_theme`) flips
+between explicit Dark and Light only. Picking **System Default** is done from the Settings dialog's
 theme dropdown; the toggle shortcut is a fast way to step away from
 System Default to a specific theme without opening Settings.
 
-## 14. Bin Merge
+## 13. Bin Merge
 
 `app/firmware_manager/bin_merge.py` implements "Merge Bins": combining a
 device's separate firmware images into one flashable `.bin` via esptool's
@@ -568,13 +609,14 @@ write-flash). Two pieces:
   `device_name` field — a merge isn't scoped to one device's validation
   report).
 - `run_merge(entries, chip, output_path, ...) -> MergeResult` — builds the
-  command via `FlashCommandBuilder.build_merge_bin_args()` (new method,
-  same builder flashing already uses) and runs it with a **synchronous**
-  `subprocess.run()`, deliberately *not* a `QThread`/`FlashWorker` the way
-  flashing is — merging is fast, local, and CPU/disk-bound, not a
-  multi-minute serial transfer, so blocking the calling thread briefly
-  (with a wait cursor, handled by the dialog) is the simpler and correct
-  choice here.
+  command via `FlashCommandBuilder.build_merge_bin_args()` (the same
+  builder flashing uses) and runs it with a **synchronous**
+  `subprocess.run()`. The Merge Bins dialog does not call it: the app
+  runs merges through `MergeWorker` (`app/workers/merge_worker.py`), a
+  `QThread` built on `FlashProcess` that streams output, can be
+  cancelled, and keeps the GUI responsive during a large or slow merge.
+  `run_merge()` is kept, unchanged, for any non-GUI caller and for its own
+  tests.
 
 `app/ui/merge_bin_dialog.py::MergeBinDialog` is the UI: a checkbox-per-row
 table of the device's firmware, a **Target Chip** dropdown (populated from
@@ -595,7 +637,7 @@ chosen post-merge action to the device's firmware list itself (add /
 de-select / remove), so `bin_merge.py` and `MergeBinDialog` never mutate
 `DeviceConfig` directly.
 
-## 15. Flash Encryption / Secure Boot provisioning & Read Flash/eFuse/Chip Info
+## 14. Flash Encryption / Secure Boot provisioning & Read Flash/eFuse/Chip Info
 
 Both features are deliberately thin layers over the official `espsecure`
 and `espefuse` command-line tools (both distributed inside the same
@@ -606,7 +648,7 @@ key-derivation, or eFuse wire-protocol logic; they only build argv lists
 and run them, exactly the same pattern `FlashCommandBuilder`/`bin_merge.py`
 already use for `esptool` itself. See `security_manager.py`'s module
 docstring for the exact command each builder method maps to (this mapping
-was verified against the actual installed `esptool==5.3.1` CLI's `--help`
+was verified against the actual installed esptool 5.x CLI's `--help`
 output, not assumed from memory or older esptool releases — command names
 changed to hyphenated Click-style verbs in esptool 5.x).
 
@@ -623,13 +665,33 @@ an already-encrypted device" foot-gun.
 **Chip-family branching:** `is_legacy_efuse_chip(chip_type)` is the one
 place that decides between espefuse's two eFuse-block addressing schemes
 — the original ESP32's fixed block names (`flash_encryption`,
-`secure_boot_v1`, `secure_boot_v2`) versus every other supported chip's
+`secure_boot_v1`; Secure Boot V2 takes no block name) versus every other supported chip's
 unified `BLOCK_KEYn` + explicit key-purpose scheme. `LEGACY_EFUSE_CHIPS`
 in `constants.py` is intentionally a small hardcoded set (currently just
 `{"esp32"}`) rather than something derived dynamically the way
 `SUPPORTED_CHIPS` is — this split is drawn by `espefuse` itself, not by
 esptool's per-chip target list, and has been stable across every 5.x
 release.
+
+The unified scheme's flash-encryption purpose depends on the chip and key
+size: `XTS_AES_128_KEY` (32-byte key, what key generation produces) or,
+for a 64-byte key on the chips in `XTS_AES_256_CHIPS`, `XTS_AES_256_KEY`.
+The keep-readable flags are options of `burn-key` and follow its
+arguments. On the original ESP32, Secure Boot V2 uses
+`burn-key-digest <signing key>` and V1 needs a raw 32-byte key.
+`validate_security_settings()` rejects a V1 job without one, and Secure
+Boot on ESP32-C2, before any eFuse is burned.
+The ESP32 Secure Boot V2 revision limit needs hardware, so it is not part of
+that offline validation: `ProvisionWorker` runs `esptool chip-id` first and
+refuses the job if the revision is below 3.0 or cannot be read.
+
+**esptool output compatibility:** progress events, the Read Device
+Summary tab, MAC capture and security-state detection all parse the text
+esptool/espefuse 5.6+ print. Detection judges an eFuse summary row by its
+value, never its description. When raising the esptool version, check
+these parsers against real output (`espefuse --virt` needs no hardware).
+The frozen build's re-exec path calls each tool's `_main()`, so fatal
+errors print as they do from source.
 
 **Provisioning flow (irreversible — burns real eFuses):**
 `SecuritySettingsWidget` (the Security tab) edits `SecurityConfig` with
@@ -641,7 +703,7 @@ which:
 2. Shows `ProvisionConfirmDialog` — a checkbox **and** a typed
    confirmation phrase (`PROVISION_CONFIRM_PHRASE`, currently
    `"BURN EFUSES"`) are both required before this returns `True`. This is
-   the actual UI-level confirmation the feature spec requires; only after
+   the UI-level confirmation gate; only after
    it's accepted does the app pass `--do-not-confirm` to `espefuse` (that
    flag exists only to skip espefuse's own interactive terminal prompt,
    which would otherwise hang forever against this app's piped
@@ -649,7 +711,7 @@ which:
 3. Starts `ProvisionWorker` (`QThread`), which generates any requested
    keys offline (`generate_flash_encryption_key`/`generate_signing_key`,
    synchronous `subprocess.run()` since these finish in well under a
-   second — same rationale as `bin_merge.run_merge()`), then burns each
+   second and need no cancel/progress UI), then burns each
    requested eFuse block by running `SecurityCommandBuilder`'s burn-*
    commands through `FlashProcess`, the same subprocess-streaming class
    `FlashWorker` uses for actual flashing.
@@ -665,7 +727,7 @@ covers every device's burn summary. Step 3 is delegated to
 instead of a single `ProvisionWorker` call: it launches one
 `ProvisionWorker` per eligible device, capped at
 `app_settings.get_max_parallel_provisions()` concurrent workers (Settings
-→ Provisioning → "Max Parallel Provisions", default 4), queuing
+→ General → Provisioning → "Max Parallel Provisions", default 8), queuing
 (`STATUS_QUEUED`) and auto-launching the rest as running workers finish —
 the exact same cap/queue design `FlashController` uses for parallel
 flashing, applied here because burning eFuses on many devices at once
@@ -678,7 +740,7 @@ orchestration around already-existing single-device workers.
 `ReadDeviceDialog` implement a read-only inspection panel independent of
 the upload workflow — opened from Tools → Read Flash / eFuse / Chip
 Info... (prompts for a device if more than one exists) or a single-row
-context-menu entry on `DeviceTable`/`device_panel.py`
+context-menu entry on `DevicePanel` (`device_panel.py`)
 (`read_device_requested` signal). Five operations, each mapping straight
 to one esptool/espefuse read-only command (`build_read_command()` in
 `read_worker.py` is the single place mapping `READ_MODE_*` → command, kept
@@ -701,7 +763,7 @@ implementing any eFuse-layout parsing of its own — read `espefuse`'s own
 output.
 
 **Frozen-build (PyInstaller) support:** `espsecure`/`espefuse` need the
-exact same re-exec trick `esptool` already uses (see §9 /
+exact same re-exec trick `esptool` already uses (see §8 /
 `app/main.py`'s `_ESPTOOL_REEXEC_FLAG` handling) since `sys.executable` in
 a frozen build is this app's own binary, not a real Python interpreter.
 `ESPSECURE_REEXEC_FLAG`/`ESPEFUSE_REEXEC_FLAG` in `constants.py`,
@@ -710,13 +772,14 @@ a frozen build is this app's own binary, not a real Python interpreter.
 the esptool ones exactly. Packaging (`packaging/*/`,
 `.github/workflows/build.yml`, `.github/workflows/release.yml`) all pass
 `--collect-all espsecure --collect-all espefuse` alongside the existing
-`--collect-all esptool` — collecting `esptool` alone does **not** bundle
+`--collect-all esptool` (the macOS `.spec` makes the equivalent
+`collect_all()` calls) — collecting `esptool` alone does **not** bundle
 these, since they're separate top-level packages, not submodules.
 
-## 16. Dry-run validation, Batch Edit/Assign Firmware Set diff preview, undo/redo, and zip+manifest import
+## 15. Dry-run validation, Batch Edit/Assign Firmware Set diff preview, undo/redo, and zip+manifest import
 
 **Dry-run validation** (`Tools → Validate Bench (Dry Run)...`,
-`MainWindow._on_validate_bench_dry_run`): `validate_devices()` gained a
+`MainWindow._on_validate_bench_dry_run`): `validate_devices()` takes a
 `dry_run: bool = False` parameter. When `True`, it treats every
 device's configured `com_port` as present (`connected_ports = {d.com_port
 for d in devices if d.com_port}`) instead of scanning/consulting the live
@@ -749,12 +812,12 @@ plain Python class (no Qt dependency) holding two lists of `UndoEntry`
 `project.devices` deep copies at the moment an operation was pushed —
 not a diff/patch of individual fields. This was a deliberate
 simplicity-over-memory tradeoff (see `undo_stack.py`'s module docstring
-and `ROADMAP.md`'s original design sketch): `DeviceConfig` (and
+and the `[0.15.0]` entry in `CHANGELOG.md`): `DeviceConfig` (and
 `FirmwareEntry`/`SecurityConfig`) are plain, cheap-to-`copy.deepcopy()`
 dataclasses, so snapshotting the whole list is far simpler to get right
 than a generic diff/patch engine, at an acceptable memory cost given
 `MAX_DEVICES_PER_PROJECT`. Coverage is comprehensive — every action that
-mutates a device is undoable, not only the four bulk operations:
+mutates a device is undoable:
 `DeviceController.add_device`, `remove_device`, `remove_devices`,
 `duplicate_device`, `apply_to_all`, `apply_to_selected`,
 `add_tag_to_devices`, `apply_firmware_to_devices`, `import_from_csv`,
@@ -790,8 +853,8 @@ method — there's no single call site to wrap the way
    `set_device()` is only ever called from there).
 2. Each panel's "a field edit was just committed" signal
    (`firmware_panel.firmware_changed`, `settings_widget.settings_changed`,
-   `security_widget.settings_changed`) is wired to *both* the pre-existing
-   `_on_device_config_changed` (UI refresh) *and* a new
+   `security_widget.settings_changed`) is wired to *both*
+   `_on_device_config_changed` (UI refresh) *and*
    `MainWindow._push_device_edit_undo(device_id, description)`.
 3. `_push_device_edit_undo` calls
    `DeviceController.push_device_edit_undo(device_id, self._pre_edit_snapshot, description)`,
@@ -812,12 +875,10 @@ clears and re-populates rows), the previous selection is lost and
 with it, so there's no risk of a panel continuing to edit a `DeviceConfig`
 object that's since become a detached, orphaned deep copy after an undo.
 
-Note the bulk `DeviceController.remove_devices()` (plural) added
-alongside the pre-existing single-device `remove_device()`:
-
-`MainWindow._on_remove_devices` (the Devices panel's multi-select
-Remove) now calls the plural form so a multi-device removal is one undo
-step, not one per device.
+Note the bulk `DeviceController.remove_devices()` (plural) alongside the
+single-device `remove_device()`: `MainWindow._on_remove_devices` (the
+Devices panel's multi-select Remove) calls the plural form so a
+multi-device removal is one undo step, not one per device.
 
 **Zip + manifest import** (`app/project_manager/zip_manifest_import.py`,
 `DeviceController.import_from_zip_bundle`,
@@ -858,24 +919,22 @@ already have their firmware/chip type explicitly set by the manifest, so
 silently overwriting that with a configured default profile would be
 surprising.
 
-## 17. Menu ordering, duplicate Settings control, and Recent Projects path dedup
+## 16. Menu ordering, Settings controls, and Recent Projects path dedup
 
 **Menu bar order:** `Edit` (Undo/Redo) is built immediately after `File`
 in `MainWindow._build_menus_and_toolbar` — `File`, `Edit`, `Devices`,
 `Fl&ash`, `View`, `Tools`, `Help` — matching the conventional desktop
 File/Edit/... ordering rather than being tucked further along the bar.
-This is purely about `menu_bar.addMenu()` call order; nothing about
-`Edit`'s contents changed from §16 above.
+This is purely about `menu_bar.addMenu()` call order; `Edit`'s contents
+are described in §15 above.
 
-**Settings → General's "Open Logs Folder" button was removed** —
-`_build_general_tab()` in `settings_dialog.py` had its own copy of the
-same button already present on the **Diagnostics** tab
-(`_build_diagnostics_tab()`), both wired to the same
-`_open_logs_folder()` handler. Only the General-tab copy was removed;
-Diagnostics keeps its own.
+**"Open Logs Folder" lives on the Settings → Diagnostics tab only.**
+`_build_diagnostics_tab()` in `settings_dialog.py` owns the button
+(wired to `_open_logs_folder()`); `_build_general_tab()` deliberately has
+no duplicate copy of it.
 
 **Recent Projects path-separator dedup:** `helpers.normalize_path_for_comparison()`
-is a new small utility — `path.replace("\\", "/")` followed by
+is a small utility — `path.replace("\\", "/")` followed by
 `os.path.normcase(os.path.normpath(...))` — used by
 `project_io.add_recent_project()` to dedupe entries that differ only by
 slash style (`C:/Users/x.emfm` vs `C:\Users\x.emfm`). The backslash-to-

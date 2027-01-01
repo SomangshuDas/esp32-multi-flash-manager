@@ -162,20 +162,18 @@ class TestOpeningAnArbitraryExtension:
 
 class TestAutosave:
     """
-    Coverage for ProjectController.autosave() itself -- previously only
-    exercised indirectly (project_io.save_autosave_recovery/load_autosave_
-    recovery have their own direct tests, and MainWindow._on_autosave_
-    timeout is what actually calls this on a timer), so the routing
-    logic in autosave() -- real re-save vs. crash-recovery-slot fallback
-    -- had no dedicated test of its own.
+    Coverage for ProjectController.autosave() itself, i.e. the routing
+    logic -- real re-save vs. crash-recovery-slot fallback.
+    (project_io.save_autosave_recovery/load_autosave_recovery have their
+    own direct tests, and MainWindow._on_autosave_timeout is what
+    actually calls this on a timer.)
     """
 
     def test_new_never_saved_dirty_project_goes_to_recovery_slot(self, controller):
         """A brand-new project (current_file_path is None) that has
         unsaved changes must be protected via the crash-recovery slot,
         not silently skipped -- see project_controller.py's autosave()
-        docstring and the 0.12.0 release notes' "Changed" entry for
-        this exact fix."""
+        docstring."""
         controller.project.project_name = "Never Saved Yet"
         controller.mark_dirty()
 

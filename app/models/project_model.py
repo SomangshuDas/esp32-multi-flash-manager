@@ -28,12 +28,9 @@ def _version_tuple(value: str) -> tuple[int, ...]:
 # --------------------------------------------------------------------------
 # schema_version migration registry.
 #
-# Previously schema_version was written on every save (defaulting to
-# whatever APP_VERSION saved the file) but never read back for anything --
-# from_dict() stored it right back onto the new ProjectModel unexamined,
-# so it was pure write-only metadata with no actual effect on how an
-# older (or, below, a *newer*) file gets loaded. This is genuine,
-# exercised plumbing for both directions:
+# schema_version is written on every save (defaulting to whatever
+# APP_VERSION saved the file) and read back by from_dict() in both
+# directions:
 #
 #   - MIGRATE: each entry below is a (version_threshold, description,
 #     migrate_fn) applied, in order, to the raw dict for any file whose
@@ -46,7 +43,7 @@ def _version_tuple(value: str) -> tuple[int, ...]:
 #     proven to run, not just present.
 #   - CHECK: a file whose schema_version is NEWER than this build's own
 #     APP_VERSION could be missing fields this build doesn't understand
-#     yet -- from_dict() now surfaces that as project.schema_warning
+#     yet -- from_dict() surfaces that as project.schema_warning
 #     (see ProjectController) instead of silently proceeding as if
 #     nothing were different.
 # --------------------------------------------------------------------------

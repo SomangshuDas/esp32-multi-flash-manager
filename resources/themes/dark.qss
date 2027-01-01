@@ -16,7 +16,12 @@ QStatusBar { background-color: #26272b; }
 QMenuBar { background-color: #26272b; }
 QMenuBar::item:selected { background-color: #3a3c42; }
 QMenu { background-color: #2a2b30; border: 1px solid #3a3c42; }
+QMenu::item {
+    padding: 6px 32px 6px 24px;
+    min-width: 220px;
+}
 QMenu::item:selected { background-color: #3a6df0; }
+QMenu::separator { height: 1px; background: #3a3c42; margin: 4px 8px; }
 
 QGroupBox {
     border: 1px solid #3a3c42;
@@ -49,6 +54,23 @@ QLineEdit, QComboBox, QSpinBox, QTextEdit, QPlainTextEdit {
     selection-background-color: #3a6df0;
 }
 QComboBox QAbstractItemView { background-color: #26272b; selection-background-color: #3a6df0; }
+
+/* Disabled state -- anything the user can't currently interact with (a
+   greyed-out field belonging to "no device selected", a locked-out menu
+   action, etc.) is visually muted here so it reads as inactive at a
+   glance, distinct from every enabled control around it. */
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QTextEdit:disabled, QPlainTextEdit:disabled {
+    background-color: #29292c;
+    color: #6b6d72;
+    border: 1px solid #303236;
+}
+QLabel:disabled { color: #5f6167; }
+QCheckBox:disabled, QRadioButton:disabled { color: #5f6167; }
+QMenuBar::item:disabled { color: #5f6167; }
+QMenu::item:disabled { color: #5a5c62; }
+QTabBar::tab:disabled { color: #5a5c62; }
+QGroupBox:disabled { color: #5f6167; }
+QToolBar QToolButton:disabled { color: #5f6167; }
 
 QTableWidget, QTreeWidget, QListWidget {
     background-color: #202124;

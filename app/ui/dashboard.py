@@ -3,7 +3,7 @@ dashboard.py
 ============
 A compact stats bar shown at the top of the main window, giving an
 at-a-glance summary of the whole fleet: total devices, how many are
-currently connected, ready, uploading, failed, and completed.
+currently connected, disconnected, ready, uploading, failed, and completed.
 """
 
 from __future__ import annotations

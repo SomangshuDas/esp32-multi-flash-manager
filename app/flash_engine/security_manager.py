@@ -10,7 +10,7 @@ tools and (for the offline, no-hardware operations) runs them, exactly the
 same design as FlashCommandBuilder / bin_merge.py do for `esptool` itself.
 
 Command mapping (espsecure/espefuse 5.x, hyphenated Click-style names --
-matches the `esptool>=5.0.0` pin in requirements.txt):
+matches the `esptool>=5.6.0` pin in requirements.txt):
 
   Key generation (offline, no device):
     espsecure generate-flash-encryption-key <keyfile>
@@ -21,11 +21,14 @@ matches the `esptool>=5.0.0` pin in requirements.txt):
 
   Burning eFuses (ONLINE -- talks to real hardware, irreversible):
     Legacy ESP32:
-      espefuse --port P burn-key flash_encryption   <keyfile> --no-protect-key?
-      espefuse --port P burn-key secure_boot_v1|v2   <keyfile>
+      espefuse --port P burn-key flash_encryption <keyfile> [--no-protect-key]
+      espefuse --port P burn-key secure_boot_v1   <32-byte keyfile>
+      espefuse --port P burn-key-digest <signing key>         (Secure Boot V2)
     Unified eFuse table chips (S2/S3/C3/C6/H2/...):
-      espefuse --port P burn-key-digest BLOCK_KEYn <keyfile> <PURPOSE>
-      espefuse --port P burn-key        BLOCK_KEYn <keyfile> XTS_AES_256_KEY
+      espefuse --port P burn-key-digest BLOCK_KEYn <signing key> SECURE_BOOT_DIGEST0
+      espefuse --port P burn-key BLOCK_KEYn <keyfile> XTS_AES_128_KEY [--no-read-protect]
+        (XTS_AES_256_KEY for a 64-byte key on the chips in XTS_AES_256_CHIPS)
+    Secure Boot is not provisioned on ESP32-C2.
 
   Reading back (ONLINE, read-only):
     espefuse --port P summary
@@ -44,6 +47,7 @@ without this app's own confirmation dialog having already been accepted.
 
 from __future__ import annotations
 
+import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
@@ -58,7 +62,9 @@ from app.utilities.constants import (
     LEGACY_BLOCK_SECURE_BOOT_V2,
     LEGACY_EFUSE_CHIPS,
     UNIFIED_KEY_PURPOSE_FLASH_ENCRYPTION,
+    UNIFIED_KEY_PURPOSE_FLASH_ENCRYPTION_256,
     UNIFIED_KEY_PURPOSE_SECURE_BOOT_V2,
+    XTS_AES_256_CHIPS,
 )
 from app.utilities.helpers import validate_extra_esptool_args
 
@@ -71,9 +77,8 @@ OFFLINE_TIMEOUT_SECONDS = 60
 
 def _custom_efuse_args_tokens(sec) -> list[str]:
     """
-    Shared by both burn-key command builders below (previously each had
-    its own copy-pasted ``sec.custom_efuse_args.strip().split()`` --
-    consolidated here as the single source of truth). Validates first
+    Shared by both burn-key command builders below, as the single source
+    of truth for splitting ``sec.custom_efuse_args``. Validates first
     (see app.utilities.helpers.validate_extra_esptool_args) as a
     defense-in-depth check on top of validator.py's own pre-upload
     check, since this is also reachable from a script driving
@@ -95,6 +100,19 @@ def is_legacy_efuse_chip(chip_type: str) -> bool:
     (currently just the original ESP32) rather than the unified eFuse
     table (BLOCK_KEYn + explicit key-purpose) every newer chip uses."""
     return (chip_type or "").lower() in LEGACY_EFUSE_CHIPS
+
+
+def _flash_encryption_key_purpose(device: DeviceConfig) -> str:
+    """The espefuse key purpose matching this chip and key file size. A 64-byte
+    key is XTS-AES-256 (chips in XTS_AES_256_CHIPS only); every other case is XTS-AES-128, which
+    takes the 32-byte key that `generate-flash-encryption-key` produces."""
+    try:
+        size = Path(device.security.flash_encryption_key_path).stat().st_size
+    except OSError:
+        size = 32
+    if size == 64 and (device.chip_type or "").lower() in XTS_AES_256_CHIPS:
+        return UNIFIED_KEY_PURPOSE_FLASH_ENCRYPTION_256
+    return UNIFIED_KEY_PURPOSE_FLASH_ENCRYPTION
 
 
 class SecurityCommandBuilder:
@@ -143,12 +161,6 @@ class SecurityCommandBuilder:
         if device.chip_type and device.chip_type != "auto":
             args = ["--chip", device.chip_type] + args
         args += ["--do-not-confirm"]  # this app's own dialog is the confirmation gate -- see module docstring
-        # espefuse read/write-protects a burned key by default -- the safe
-        # default (RECOMMENDED for production use). keep_key_readable opts
-        # OUT of that protection, matching espefuse's own opt-out flags.
-        if sec.keep_key_readable:
-            args += ["--no-protect-key"] if is_legacy_efuse_chip(device.chip_type) else ["--no-read-protect"]
-
         from app.flash_engine.esptool_wrapper import espefuse_command_prefix
         prefix = espefuse_command_prefix()
 
@@ -156,14 +168,18 @@ class SecurityCommandBuilder:
             args += ["burn-key", LEGACY_BLOCK_FLASH_ENCRYPTION, sec.flash_encryption_key_path]
         else:
             # Unified eFuse table chips: burn-key takes an explicit
-            # key-purpose alongside the block + keyfile. XTS_AES_256_KEY is
-            # the purpose for a raw 256-bit flash-encryption key.
+            # key-purpose alongside the block + keyfile.
             args += [
                 "burn-key",
                 sec.flash_encryption_key_block,
                 sec.flash_encryption_key_path,
-                UNIFIED_KEY_PURPOSE_FLASH_ENCRYPTION,
+                _flash_encryption_key_purpose(device),
             ]
+        # espefuse read/write-protects a burned key by default (recommended for
+        # production). keep_key_readable opts out; the flags are options of
+        # burn-key, so they must follow it.
+        if sec.keep_key_readable:
+            args += ["--no-protect-key" if is_legacy_efuse_chip(device.chip_type) else "--no-read-protect"]
         args += _custom_efuse_args_tokens(sec)
         return prefix + args
 
@@ -181,8 +197,11 @@ class SecurityCommandBuilder:
         prefix = espefuse_command_prefix()
 
         if is_legacy_efuse_chip(device.chip_type):
-            block = LEGACY_BLOCK_SECURE_BOOT_V1 if sec.secure_boot_version == "1" else LEGACY_BLOCK_SECURE_BOOT_V2
-            args += ["burn-key", block, sec.secure_boot_key_path]
+            if sec.secure_boot_version == "1":
+                args += ["burn-key", LEGACY_BLOCK_SECURE_BOOT_V1, sec.secure_boot_key_path]
+            else:
+                # ESP32 V2 stores a digest of the signing key, in a fixed block.
+                args += ["burn-key-digest", sec.secure_boot_key_path]
         else:
             # burn-key-digest computes the digest of the given public-key
             # file at burn time -- the correct form for Secure Boot V2,
@@ -252,8 +271,8 @@ class OfflineSecurityResult:
 
 def _run_offline(command: list[str]) -> OfflineSecurityResult:
     """Run an offline (no hardware) espsecure command synchronously --
-    same pattern as bin_merge.run_merge(), since key generation/signing
-    completes in well under a second and needs no cancel/progress UI."""
+    synchronous because key generation/signing completes in well under a
+    second and needs no cancel/progress UI."""
     logger.info("Running offline security command: %s", " ".join(command))
     creationflags = 0
     if sys.platform == "win32":
@@ -328,9 +347,9 @@ def sign_firmware_image(input_path: str, output_path: str, keyfile: str, version
 
 
 def expected_key_sizes_bytes() -> tuple[int, ...]:
-    """AES-XTS key file sizes esptool/espsecure actually produce/accept for
-    flash encryption: 32 bytes (AES-256, the default on every chip) or 64
-    bytes (AES-256 dual-key XTS mode, available on some newer chips). Used
+    """Flash-encryption key file sizes the app expects: 32 bytes (what key
+    generation produces; XTS-AES-128 on unified eFuse table chips) or 64 bytes
+    (XTS-AES-256, chips in XTS_AES_256_CHIPS only). Used
     only as a loose sanity check, not a hard chip-specific validation --
     espefuse itself is the final authority when the key is actually burned.
     """
@@ -351,18 +370,27 @@ def parse_security_state_from_output(text: str) -> tuple[bool | None, bool | Non
     secure_boot: bool | None = None
     for raw_line in text.splitlines():
         line = raw_line.strip().lower()
-        if not line:
+
+        # get-security-info prints an explicit verdict.
+        verdict = re.match(r"(flash encryption|secure boot):\s*(enabled|disabled)\b", line)
+        if verdict:
+            if verdict.group(1) == "flash encryption":
+                flash_encryption = verdict.group(2) == "enabled"
+            else:
+                secure_boot = verdict.group(2) == "enabled"
             continue
-        if "flash_crypt_cnt" in line or "flash encryption" in line:
-            if "enabled" in line or ("true" in line and "disabled" not in line):
-                flash_encryption = True
-            elif "disabled" in line or "false" in line:
-                flash_encryption = False
-        if "secure_boot_en" in line or "secure boot" in line:
-            if "enabled" in line or ("true" in line and "disabled" not in line):
-                secure_boot = True
-            elif "disabled" in line or "false" in line:
-                secure_boot = False
+
+        # espefuse summary: judge by the eFuse's value only. The description
+        # text on the same row contains words such as "enabled" even on a
+        # blank chip. Encryption is on when an odd number of counter bits is set.
+        counter = re.match(r"(?:flash_crypt_cnt|spi_boot_crypt_cnt)\s.*=.*\(0b([01]+)\)", line)
+        if counter:
+            flash_encryption = counter.group(1).count("1") % 2 == 1
+            continue
+        enable_bit = re.match(r"(?:secure_boot_en|abs_done_[01])\s.*=\s*(true|false)\b", line)
+        if enable_bit:
+            # ESP32 has two such bits (V1 and V2); either one means enabled.
+            secure_boot = bool(secure_boot) or enable_bit.group(1) == "true"
     return flash_encryption, secure_boot
 
 
@@ -387,15 +415,54 @@ class SecurityValidationReport:
         self.issues.append(SecurityValidationIssue(False, message))
 
 
+def needs_esp32_revision_check(device: DeviceConfig) -> bool:
+    """True when provisioning must read the chip revision before burning:
+    Secure Boot V2 on the original ESP32."""
+    sec = device.security
+    return (
+        sec.enable_secure_boot
+        and sec.secure_boot_version == "2"
+        and (device.chip_type or "").lower() == "esp32"
+    )
+
+
+def parse_chip_revision(text: str) -> tuple[int, int] | None:
+    """Return (major, minor) from esptool's "Chip type: ... (revision vX.Y)"
+    line, or None when no such line is present."""
+    match = re.search(r"chip type:.*\(revision v(\d+)\.(\d+)\)", text, re.IGNORECASE)
+    return (int(match.group(1)), int(match.group(2))) if match else None
+
+
+def _check_key_block_overlap(device: DeviceConfig, report: SecurityValidationReport) -> None:
+    """Refuse a job whose secure-boot digest would land in a block the flash
+    encryption key already uses. Flash encryption burns first, so espefuse
+    would only reject the second burn after the first was made permanent."""
+    sec = device.security
+    fe_block = sec.flash_encryption_key_block.strip().upper()
+    sb_block = sec.secure_boot_key_block.strip().upper()
+    used = {fe_block}
+    # Only an existing key file can be 64 bytes; a generated key is 32.
+    numbered = re.fullmatch(r"BLOCK_KEY(\d)", fe_block)
+    if (
+        numbered and sec.key_source == "existing"
+        and _flash_encryption_key_purpose(device) == UNIFIED_KEY_PURPOSE_FLASH_ENCRYPTION_256
+    ):
+        used.add(f"BLOCK_KEY{int(numbered.group(1)) + 1}")
+    if sb_block and sb_block in used:
+        report.add_error(
+            f"The Secure Boot key block {sb_block} is also used by the flash encryption key "
+            f"({' and '.join(sorted(used))}). Choose a different block."
+        )
+
+
 def validate_security_settings(device: DeviceConfig) -> SecurityValidationReport:
     """
     Pre-flight sanity checks for a device's SecurityConfig, run before any
     key generation, signing, or eFuse burning. Pure and offline -- reads
     only the local filesystem (to check key files) and the device's own
-    in-memory config/runtime state, never touches hardware. See the
-    requirements this implements in the module/PR description: missing key
-    files, key/chip size mismatches, and flashing unencrypted firmware to a
-    device already showing flash encryption enabled.
+    in-memory config/runtime state, never touches hardware. Checks for
+    missing key files, key/chip size mismatches, and flashing unencrypted
+    firmware to a device already showing flash encryption enabled.
     """
     report = SecurityValidationReport()
     sec = device.security
@@ -439,8 +506,28 @@ def validate_security_settings(device: DeviceConfig) -> SecurityValidationReport
                 report.add_error("Secure Boot is enabled but no signing key file has been selected.")
             elif not Path(sec.secure_boot_key_path).is_file():
                 report.add_error(f"Secure boot key file not found: {sec.secure_boot_key_path}")
+        # ESP32 V1 burns a raw 32-byte key, not the PEM signing key this app
+        # generates. Refuse up front, before any other eFuse has been burned.
+        if is_legacy_efuse_chip(device.chip_type) and sec.secure_boot_version == "1":
+            key = Path(sec.secure_boot_key_path)
+            if sec.key_source != "existing" or (key.is_file() and key.stat().st_size != 32):
+                report.add_error(
+                    "Secure Boot V1 on ESP32 needs an existing 32-byte raw key file. "
+                    "A generated PEM signing key cannot be burned for V1."
+                )
+        # ESP32-C2 keeps the digest in half of BLOCK_KEY0 and takes a different
+        # espefuse command. Refuse up front rather than fail part-way through.
+        if (device.chip_type or "").lower() == "esp32c2":
+            report.add_error("Secure Boot provisioning is not supported for ESP32-C2.")
         if not is_legacy_efuse_chip(device.chip_type) and not sec.secure_boot_key_block.strip():
             report.add_error("Select an eFuse key block to burn the secure boot key digest into.")
+
+    if (
+        sec.enable_flash_encryption and sec.enable_secure_boot
+        and not is_legacy_efuse_chip(device.chip_type)
+        and (device.chip_type or "").lower() != "esp32c2"
+    ):
+        _check_key_block_overlap(device, report)
 
     if device.chip_type == "auto" and (sec.enable_flash_encryption or sec.enable_secure_boot):
         report.add_error(

@@ -1,5 +1,5 @@
 """
-Tests for the input-validation hardening added to
+Tests for the input-validation hardening in
 app/project_manager/project_io.py's load_project(): a file-size cap
 (MAX_PROJECT_FILE_SIZE_BYTES) checked before parsing, and post-parse caps
 on device count (MAX_DEVICES_PER_PROJECT) and firmware-entries-per-device

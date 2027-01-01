@@ -13,14 +13,13 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from enum import Enum
 
+from app.firmware_manager.auto_detect import resolve_bootloader_address
 from app.device_manager.port_scanner import get_port_device_names
 from app.flash_engine.security_manager import validate_security_settings
 from app.models.device_model import DeviceConfig
 from app.utilities.constants import (
     BAUD_RATES,
     DEFAULT_BAUD,
-    ESP32S3_BOOTLOADER_ADDRESS,
-    ESP32S3_CHIP,
     SUPPORTED_CHIPS,
     FLASH_MODES,
 )
@@ -94,8 +93,8 @@ def validate_devices(
     constant so this function still works standalone/in tests.
 
     `dry_run` runs every other check exactly as normal but skips the
-    live "is this port currently connected" check -- see ROADMAP.md's
-    "Dry-run / pre-flight simulation mode" entry: this lets an operator
+    live "is this port currently connected" check -- see CHANGELOG.md's
+    [0.15.0] entry ("Dry-run / pre-flight simulation mode"): this lets an operator
     validate a bench configuration (or review a project file someone else
     built) before any hardware is plugged in at all, or even connected to
     this machine. `connected_ports` is ignored when `dry_run` is True
@@ -162,11 +161,11 @@ _BAUD_RATE_MAX = 5_000_000
 
 def _validate_baud_rate(device: DeviceConfig, report: ValidationReport) -> None:
     """
-    Baud rate was previously never checked here at all -- a corrupted,
-    zero, or negative value (e.g. from a hand-edited or corrupted project
-    file, or a stray empty edit in the baud rate combo box) only ever
-    surfaced as an opaque esptool failure at flash time instead of a
-    clear pre-upload error naming the actual bad field.
+    Checks the baud rate because a corrupted, zero, or negative value
+    (e.g. from a hand-edited or corrupted project file, or a stray empty
+    edit in the baud rate combo box) would otherwise only surface as an
+    opaque esptool failure at flash time instead of a clear pre-upload
+    error naming the actual bad field.
 
     The baud rate combo box is user-editable (not restricted to
     BAUD_RATES), so any positive value in a sane range is accepted as
@@ -241,47 +240,47 @@ def _validate_single_device(
         report.add_error(name, "No enabled firmware files to flash.")
         return
 
-    # ESP32-S3 foot-gun: the bootloader must be flashed at 0x0 on this chip,
-    # not the classic ESP32 0x1000 convention -- boards have been observed
-    # to fail to boot (hang/reset loop) when it's left at 0x1000. Every
-    # automatic assignment already routes through
-    # auto_detect.resolve_bootloader_address() to get this right by
-    # default; this only catches a manually-typed or imported 0x1000.
-    if device.chip_type == ESP32S3_CHIP:
+    # Bootloader-offset foot-gun: only the ESP32 and ESP32-S2 take the
+    # bootloader at 0x1000. Other chips (0x0 or 0x2000) can fail to boot
+    # (hang/reset loop) with it left there. Automatic assignments already
+    # route through auto_detect.resolve_bootloader_address(); this catches
+    # a manually typed, imported or chip-changed 0x1000.
+    boot_address = resolve_bootloader_address(device.chip_type)
+    if boot_address != "0x1000":
         for entry in enabled:
             if is_valid_hex_address(entry.address) and normalize_hex_address(entry.address) == "0x1000":
                 report.add_warning(
                     name,
-                    f"'{entry.file_name}' is assigned to 0x1000 on an ESP32-S3 device. ESP32-S3 "
-                    f"boards can fail to boot with the bootloader at 0x1000 -- use "
-                    f"{ESP32S3_BOOTLOADER_ADDRESS} instead.",
+                    f"'{entry.file_name}' is assigned to 0x1000 on an {device.chip_type} device. "
+                    f"That chip's bootloader offset is {boot_address}, and boards can fail to "
+                    f"boot with the bootloader at 0x1000 -- use {boot_address} instead.",
                 )
 
     # Missing bootloader / partition table heuristic warnings (only relevant
-    # for full-image flashing at address 0x1000 / 0x8000 conventions).
+    # for full-image flashing: the chip's bootloader offset and 0x8000).
     # Addresses are compared by numeric value (normalize_hex_address), not
     # raw string, so e.g. an address typed/imported as "0x01000" is still
-    # recognized as the conventional 0x1000 slot.
+    # recognized as the same slot.
     addresses = {normalize_hex_address(e.address) for e in enabled if is_valid_hex_address(e.address)}
     has_low_address_image = any(int(a, 16) < 0x9000 for a in addresses)
     # A device can already carry a full merged image (bootloader +
     # partition table + app all baked into one .bin, typically flashed at
     # 0x0 via "Merge Bins") -- if any enabled, non-missing entry's byte
-    # range already covers both the conventional bootloader (0x1000) and
-    # partition-table (0x8000) addresses, it has already satisfied both,
+    # range already covers both the chip's bootloader offset and the
+    # partition-table (0x8000) address, it has already satisfied both,
     # and warning that neither has its own separate row would just be
     # redundant/confusing noise.
     has_merged_image = any(
         not e.missing
         and e.file_size > 0
         and is_valid_hex_address(e.address)
-        and int(normalize_hex_address(e.address), 16) <= 0x1000
+        and int(normalize_hex_address(e.address), 16) <= int(boot_address, 16)
         and int(normalize_hex_address(e.address), 16) + e.file_size > 0x8000
         for e in enabled
     )
     if has_low_address_image and not has_merged_image:
-        if "0x1000" not in addresses:
-            report.add_warning(name, "No firmware assigned to 0x1000 (bootloader) — this may be intentional if flashing a merged image.")
+        if boot_address not in addresses:
+            report.add_warning(name, f"No firmware assigned to {boot_address} (bootloader) — this may be intentional if flashing a merged image.")
         if "0x8000" not in addresses:
             report.add_warning(name, "No firmware assigned to 0x8000 (partition table) — this may be intentional if flashing a merged image.")
 
@@ -314,8 +313,8 @@ def _validate_single_device(
     # non-duplicate addresses and still stomp on each other once file size
     # is taken into account -- e.g. a full merged image (bootloader +
     # partition table + app already baked in) assigned to 0x0 alongside a
-    # separate 'bootloader.bin' at the conventional 0x1000: 0x0's image is
-    # almost always well past 4KB, so it swallows 0x1000 whole. esptool
+    # separate 'bootloader.bin' at 0x1000: 0x0's image is almost always well
+    # past 4KB, so it swallows 0x1000 whole. esptool
     # itself refuses this at flash time ("Detected overlap at address...");
     # catching it here surfaces the same problem before anything is sent
     # to hardware, with enough context to explain *why* it overlaps.

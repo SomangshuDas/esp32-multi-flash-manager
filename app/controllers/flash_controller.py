@@ -49,13 +49,13 @@ class FlashController(QObject):
 
     def __init__(self, parent: QObject | None = None, *, max_parallel: int | None = None) -> None:
         super().__init__(parent)
-        # Reliability: FlashController.start_batch() used to launch one
-        # QThread + one esptool subprocess per device with no limit, so a
-        # very large batch (dozens or more) fired all of them at once,
-        # risking OS thread, file-descriptor, or USB-bandwidth exhaustion
-        # instead of queuing. Devices beyond the parallel-flash cap are
-        # now held in _queue (STATUS_QUEUED) and launched one-for-one as
-        # running workers finish. `max_parallel` overrides the
+        # Reliability: start_batch() caps parallelism. Launching one
+        # QThread + one esptool subprocess per device with no limit would
+        # let a very large batch (dozens or more) fire all of them at
+        # once, risking OS thread, file-descriptor, or USB-bandwidth
+        # exhaustion. Devices beyond the parallel-flash cap are held in
+        # _queue (STATUS_QUEUED) and launched one-for-one as running
+        # workers finish. `max_parallel` overrides the
         # user-configurable setting (see app_settings.get_max_parallel_flashes)
         # -- mainly useful for tests that want a deterministic cap.
         self._max_parallel_override = max_parallel

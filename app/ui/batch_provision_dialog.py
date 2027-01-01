@@ -13,9 +13,8 @@ app.utilities.app_settings.get_max_parallel_provisions() devices at once,
 queuing the rest, with a live per-device status table and a combined,
 device-tagged log console.
 
-Before this dialog existed, provisioning a batch of devices meant opening
-ProvisionDialog once per device and repeating the confirm-and-burn flow
-by hand for each one.
+This is what spares an operator from opening ProvisionDialog once per
+device and repeating the confirm-and-burn flow by hand for each one.
 """
 
 from __future__ import annotations
@@ -41,6 +40,7 @@ from app.flash_engine.security_manager import validate_security_settings
 from app.models.device_model import DeviceConfig
 from app.ui.provision_confirm_dialog import confirm_irreversible_burn
 from app.utilities.constants import STATUS_COLORS, STATUS_WAITING
+from app.utilities.telemetry import TelemetryEvent, record_event
 
 
 class BatchProvisionDialog(QDialog):
@@ -204,6 +204,7 @@ class BatchProvisionDialog(QDialog):
         self.cancel_all_button.setEnabled(False)
         self.start_button.setEnabled(True)
         self.start_button.setText(f"Validate && Provision {len(self._eligible)} Device(s)...")
+        record_event(TelemetryEvent.PROVISION_BATCH_FINISHED, {"succeeded": succeeded, "failed": failed})
         QMessageBox.information(
             self, "Batch Provisioning Finished",
             f"{succeeded} device(s) provisioned successfully, {failed} failed or were cancelled.",

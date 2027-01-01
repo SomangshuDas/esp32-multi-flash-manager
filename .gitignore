@@ -86,3 +86,6 @@ repo_maintenance.py
 # Hypothesis fuzz-test example database (local cache, not deterministic
 # across machines/runs)
 .hypothesis/
+
+# Replaced pictures kept by scripts/generate_screenshots.py
+docs/images/previous/

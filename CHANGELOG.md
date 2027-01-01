@@ -1,4 +1,4 @@
-<!-- APP_VERSION: 1.1.0 -->
+<!-- APP_VERSION: 1.2.0 -->
 # Changelog
 
 All notable changes to ESP32 Multi Flash Manager are documented here,
@@ -12,6 +12,127 @@ README.md) is machine-checked: `.github/workflows/version_check.yml`
 fails a tagged-release build if either marker's version doesn't match
 `APP_VERSION` in `app/utilities/constants.py`. Bump both when you bump
 that constant.
+
+## [1.2.0] - 2027-01-01
+
+### Added
+- **"Show Local Telemetry Folder" button** in Settings → Privacy, next to
+  "Clear Local Telemetry Data". It opens the folder that holds the local
+  telemetry file, which is kept outside the `logs` folder on purpose so it
+  is not included when logs are shared.
+
+### Changed
+- **esptool 5.6.0 is now the minimum version.** Older releases fail to
+  start `espefuse` with the current `bitstring` package.
+- **Opt-in telemetry now actually records events.** With "Share anonymous
+  usage & crash data" enabled, the app now records (locally only, never
+  transmitted) app start, flash batch finished, provisioning batch
+  finished, project opened, project saved (manual saves only, not
+  autosave) and unhandled exception. A single-device provisioning run
+  counts as a provisioning batch of one. Previously the setting was saved but
+  nothing ever called the recorder. Each event carries only a random
+  per-install ID, a UTC timestamp, and counters (or, for exceptions, the
+  exception class name), never names, paths or messages.
+  Nothing is written while the setting is off.
+
+### Fixed
+- **Turning off "reset after upload" no longer makes every upload fail.**
+  `--after no-reset` was placed after `write-flash`, where esptool rejects it.
+- **Blank chips are no longer reported as having Secure Boot or Flash
+  Encryption enabled.** An eFuse Summary read matched the word "enabled" in
+  eFuse descriptions; it now reads the eFuse values.
+- **Flash encryption key burning works on chips newer than the ESP32.** The
+  app requested `XTS_AES_256_KEY` for a 32-byte key; it now picks the key
+  purpose from the chip and key size.
+- **Overlapping eFuse key blocks are refused before burning.** A 64-byte flash
+  encryption key fills two blocks, including the default Secure Boot block.
+- **ESP32 Secure Boot V2 is refused on chips older than revision 3.0 before
+  any eFuse is burned.** Flash encryption used to burn first, and `espefuse`
+  only then rejected the Secure Boot burn. Provisioning now reads the revision
+  first and also stops if it cannot be read.
+- **The provisioning stall message shows the configured timeout** instead of
+  always saying 60s.
+- **ESP32 Secure Boot V2 burns the key digest** instead of passing the signing
+  key to `burn-key`. Secure Boot V1 without a 32-byte key, and Secure Boot on
+  ESP32-C2, are now refused before any eFuse is burned.
+- **"Leave burned key readable/writable" no longer makes the burn fail.**
+- **Read Device Summary matches current esptool output:** chip model,
+  revision, crystal frequency, flash voltage and the Security Info fields.
+- **MAC address capture on C5/C6/H2** takes the 6-byte base MAC, not the
+  start of the 8-byte EUI-64 value.
+- **Packaged builds report esptool errors properly** instead of printing a
+  Python traceback.
+- **A single-line connection failure now shows the cable/port guidance.**
+- **macOS builds now carry the app icon.** The macOS PyInstaller step in
+  `build.yml` and `release.yml` never passed an icon. Both now use the
+  committed `resources/icons/app_icon.icns` and fail the build if it is
+  missing or invalid. Linux binaries have no embedded icon by design (it
+  comes from the desktop entry / AppImage).
+- **Crash recovery no longer fails on a malformed recovery file.** If the
+  autosave recovery slot held valid JSON that was not a project object (for
+  example `[]`), loading it raised an unhandled error instead of being
+  treated as unreadable. It is now ignored like any other unreadable slot.
+- **Bootloader address now follows the chip.** Only the ESP32-S3 was given a
+  `0x0` bootloader address; the C2, C3, C6, H2 and others also need `0x0`, and
+  the C5, P4 and others need `0x2000`. The offset is now read from esptool's
+  chip definitions for folder auto-detect, `.zip` manifest import and Assign
+  Firmware Set to Devices, and the validator's bootloader warnings use it too.
+
+### Internal
+- Raised automated test coverage from 66% to 95% (676 to 1,304 tests),
+  adding tests for the read-output parser, security manager, read and
+  provisioning workers, esptool wrapper, application entry point, update
+  checker, settings, project locking and autosave, firmware profiles,
+  telemetry wiring, and the main window and most dialogs.
+- Added `codecov.yml` with a 90% project coverage target and an 80% target
+  for new code.
+- Corrected documentation drift: the default for Max Parallel Provisions
+  (8, not 4) and its Settings location, the Open Logs Folder path, the
+  developer docs' description of `MergeWorker` versus the synchronous
+  `run_merge()` helper (kept for non-GUI callers), the worker diagram,
+  module tables and README project tree, the `DevicePanel` name and
+  signals, the roadmap's description of the update checker, the
+  `ProvisionConfirmDialog` docstring, and the test and coverage figures in
+  `CONTRIBUTING.md` and `docs/DEVELOPER_DOCUMENTATION.md`. Documented
+  File → Rename Project... and added a tests checkbox to the pull request
+  template.
+- Corrected `PRIVACY.md` to give the real location of the local telemetry file.
+- Added `scripts/generate_screenshots.py`, which regenerates the README and
+  User Manual screenshots with made-up devices, for Windows or Linux,
+  without any hardware.
+- Regenerated the screenshots in `docs/images/` with it and updated the
+  captions to match.
+- Replaced stale `ROADMAP.md` references in code comments, docstrings and test
+  docstrings (dry-run validation, the Batch Edit / Assign Firmware Set diff
+  preview, undo/redo and the zip + manifest import, all of which shipped in
+  0.15.0 and no longer have a roadmap entry) with pointers to the `[0.15.0]`
+  changelog entry, and corrected the developer docs' list of features still
+  awaiting a future release.
+- Corrected further documentation drift found in a line-by-line review of every
+  document: the user manual's undo/redo scope (every device change is undoable),
+  section cross-references, button and checkbox names, the baud-rate validation
+  rules, the Help menu description and the Help → User Manual target (the `main`
+  branch); the undocumented "Leave burned key readable/writable" option, "Clear
+  Recent Projects" and the project-lock default; the README's flash-history claim
+  (history is kept in memory for the session and exportable as CSV) and its Help
+  menu caption; how views use controllers (README, CONTRIBUTING, developer docs,
+  PR template) and the architecture diagram; the threaded-versus-synchronous rule;
+  the Keyboard Shortcuts menu path; the CI trigger and installer testing-status
+  wording in the build docs; the accessibility and privacy statements (there are
+  no icon-only or custom-painted controls, and history is not written to disk);
+  the telemetry wording (each event also carries a random per-install ID and a UTC
+  timestamp); screenshot captions that did not match their images (Assign Firmware Set,
+  Serial Monitor, Read Flash); what Settings Lock disables (it also covers Undo/Redo,
+  the CSV and bundle imports and batch provisioning); and the numbering gaps left by
+  removed sections.
+- Rewrote history-style wording ("previously", "used to", "no longer") in code
+  comments, docstrings and test docstrings so they describe current behavior, and
+  regenerated `resources/themes/dark.qss` and `light.qss` from `app/ui/theme.py`
+  (reference copies that are not loaded at runtime).
+- Updated the parser, command-builder and entry-point tests to match real
+  esptool output, fixed two bootloader-warning tests that expected the old
+  message wording, and corrected the registry comment in `installer.iss`.
+- APP_VERSION bumped to 1.2.0 in app/utilities/constants.py.
 
 ## [1.1.0] - 2026-10-21
 

@@ -17,7 +17,7 @@ from pathlib import Path
 # PySide6/app.ui imports, and using only the stdlib. This matters for frozen
 # (PyInstaller) builds: `sys.executable` there is this app's own .exe, so
 # the flash engine and the security-provisioning engine launch these as
-# subprocesses (N in parallel for flashing, one at a time for provisioning)
+# subprocesses (N in parallel for both flashing and batch provisioning)
 # with a hidden flag instead of shelling out to a Python interpreter that
 # doesn't exist on the target machine. Each of those subprocess launches
 # must skip Qt/GUI import overhead entirely and go straight to the target
@@ -39,18 +39,22 @@ if _ESPTOOL_REEXEC_FLAG in sys.argv or _ESPSECURE_REEXEC_FLAG in sys.argv or _ES
     if sys.stderr is None:
         sys.stderr = io.TextIOWrapper(io.FileIO(2, "w"), write_through=True)
 
+    # Each tool's `_main()` is its console-script entry point. Unlike `main()`
+    # it turns a FatalError into the "A fatal error occurred: ..." line (and a
+    # non-zero exit) that the workers parse; calling `main()` would instead
+    # print a traceback from the frozen executable.
     if _ESPTOOL_REEXEC_FLAG in sys.argv:
         import esptool
         sys.argv = [a for a in sys.argv if a != _ESPTOOL_REEXEC_FLAG]
-        sys.exit(esptool.main(sys.argv[1:]))
+        sys.exit(esptool._main())
     elif _ESPSECURE_REEXEC_FLAG in sys.argv:
         import espsecure
         sys.argv = [a for a in sys.argv if a != _ESPSECURE_REEXEC_FLAG]
-        sys.exit(espsecure.main(sys.argv[1:]))
+        sys.exit(espsecure._main())
     else:
         import espefuse
         sys.argv = [a for a in sys.argv if a != _ESPEFUSE_REEXEC_FLAG]
-        sys.exit(espefuse.main(sys.argv[1:]))
+        sys.exit(espefuse._main())
 
 from PySide6.QtCore import QEvent, QLockFile
 from PySide6.QtGui import QIcon
@@ -68,6 +72,7 @@ from app.utilities.constants import (
     PROJECT_FILE_EXTENSION,
 )
 from app.utilities.helpers import get_app_data_dir, mark_file_hidden, resource_path
+from app.utilities.telemetry import TelemetryEvent, record_event
 
 assert ESPTOOL_REEXEC_FLAG == _ESPTOOL_REEXEC_FLAG, (
     "app.utilities.constants.ESPTOOL_REEXEC_FLAG must match main.py's fast-path "
@@ -153,8 +158,8 @@ def _load_app_icon() -> QIcon:
 def _install_exception_hook(app: QApplication) -> None:
     """
     Route any unhandled exception to the log AND a message box, instead of
-    letting Qt/Python silently kill the app (a hard requirement: 'Never
-    crash. Display meaningful errors.').
+    letting Qt/Python silently kill the app (never crash; always
+    display a meaningful error).
     """
 
     def handle_exception(exc_type, exc_value, exc_traceback):
@@ -163,6 +168,13 @@ def _install_exception_hook(app: QApplication) -> None:
             return
         formatted = "".join(traceback.format_exception(exc_type, exc_value, exc_traceback))
         logger.critical("Unhandled exception:\n%s", formatted)
+        try:
+            # Opt-in, local-only, and deliberately limited to the exception
+            # *class name* -- never the message or traceback, which could
+            # contain paths or other identifying text.
+            record_event(TelemetryEvent.UNHANDLED_EXCEPTION, {"exception_type": exc_type.__name__})
+        except Exception:  # noqa: BLE001 - telemetry must never make a crash worse
+            pass
         try:
             QMessageBox.critical(
                 None,
@@ -189,18 +201,17 @@ def _acquire_single_instance_lock() -> QLockFile | None:
     # A dotted name isn't enough on its own -- Windows Explorer doesn't
     # treat a leading dot as significant, unlike Linux/macOS -- so this
     # also needs the real hidden-file attribute set (see
-    # mark_file_hidden's docstring). Previously this was named "app.lock"
-    # with no leading dot and was never hidden at all, leaving a stray
-    # always-present file sitting in plain sight in the app-data folder
-    # for the whole time the app was running (and behind, unhidden, if a
-    # crash ever left it orphaned).
+    # mark_file_hidden's docstring). An unhidden, always-present lock file
+    # would otherwise sit in plain sight in the app-data folder for the
+    # whole time the app is running (and be left behind, unhidden, if a
+    # crash ever orphaned it).
     lock_path = get_app_data_dir() / ".app.lock"
     lock_file = QLockFile(str(lock_path))
     lock_file.setStaleLockTime(0)  # a lock left by a crashed process never blocks forever
     if lock_file.tryLock(100):
         mark_file_hidden(lock_path)
-        # Best-effort cleanup of the old, unhidden "app.lock" name from
-        # before this fix, if a previous install left one behind.
+        # Best-effort cleanup of the unhidden "app.lock" name that older
+        # versions used, if a previous install left one behind.
         old_lock_path = get_app_data_dir() / "app.lock"
         try:
             old_lock_path.unlink(missing_ok=True)
@@ -225,8 +236,8 @@ def _start_focus_server(window: MainWindow) -> QLocalServer:
     _try_focus_running_instance). Call once, from the instance that
     actually won the lock, right after its MainWindow is created.
 
-    Previously a blocked second launch only ever showed a warning dialog
-    and exited -- leaving the user to go hunt for the already-running
+    Without this, a blocked second launch would only show a warning dialog
+    and exit -- leaving the user to go hunt for the already-running
     window themselves (which may be minimized, on another virtual
     desktop, or simply behind other windows) instead of it just being
     brought to the front automatically.
@@ -258,7 +269,7 @@ def _try_focus_running_instance(timeout_ms: int = 300) -> bool:
     useful. Returns True if a running instance was reachable and
     acknowledged the connection (i.e. focusing it should have worked);
     False if nothing answered within `timeout_ms`, in which case the
-    caller falls back to the old "already running" warning dialog.
+    caller falls back to the "already running" warning dialog.
     """
     socket = QLocalSocket()
     socket.connectToServer(_FOCUS_SERVER_NAME)
@@ -295,6 +306,7 @@ def main() -> int:
     window.show_startup()
     app.set_main_window(window)
     app.focus_server = _start_focus_server(window)  # keep alive for the process lifetime
+    record_event(TelemetryEvent.APP_STARTED)
 
     startup_project = _project_path_from_argv(sys.argv)
     if startup_project:

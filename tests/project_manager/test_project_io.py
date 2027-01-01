@@ -29,7 +29,7 @@ class TestSaveProject:
         schema_version bumped to this build's APP_VERSION as soon as it
         goes through a real Save/Save As -- see save_project()'s
         docstring. Without this, a project that was last written by an
-        old release kept reporting schema_version "1.0.0" forever on
+        old release would keep reporting schema_version "1.0.0" forever on
         every subsequent save, even after this build had already loaded
         and migrated it in memory."""
         project = ProjectModel.from_dict({"schema_version": "1.0.0", "project_name": "Old"})

@@ -1,7 +1,8 @@
 name: Tests
 
-# Runs the full pytest suite (tests/) headlessly on every push/PR, with
-# coverage collected via pytest-cov and uploaded to Codecov for the
+# Runs the full pytest suite (tests/) headlessly on every push/PR that
+# touches more than docs,
+# with coverage collected via pytest-cov and uploaded to Codecov for the
 # README badge. This job's name ("test") should be marked as a required
 # status check in the repo's branch protection rules for `main` so PRs
 # can't merge with a failing or unrun test suite.

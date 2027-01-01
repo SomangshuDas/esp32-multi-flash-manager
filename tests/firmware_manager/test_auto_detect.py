@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import pytest
+
 from app.firmware_manager.auto_detect import (
     UNKNOWN_BIN_PLACEHOLDER_ADDRESS,
+    apply_bootloader_address,
     resolve_bootloader_address,
     scan_firmware_folder,
 )
-from app.utilities.constants import ESP32S3_BOOTLOADER_ADDRESS, KNOWN_FIRMWARE_ADDRESSES
+from app.utilities.constants import KNOWN_FIRMWARE_ADDRESSES
 
 
 def _write(tmp_path, name: str, content: bytes = b"\x00" * 16):
@@ -114,12 +117,12 @@ class TestScanFirmwareFolder:
     def test_bootloader_uses_0x0_for_esp32s3(self, tmp_path):
         _write(tmp_path, "bootloader.bin")
         result = scan_firmware_folder(str(tmp_path), chip_type="esp32s3")
-        assert result[0].address == ESP32S3_BOOTLOADER_ADDRESS
+        assert result[0].address == "0x0"
 
     def test_bootloader_chip_match_is_case_insensitive(self, tmp_path):
         _write(tmp_path, "bootloader.bin")
         result = scan_firmware_folder(str(tmp_path), chip_type="ESP32S3")
-        assert result[0].address == ESP32S3_BOOTLOADER_ADDRESS
+        assert result[0].address == "0x0"
 
     def test_esp32s3_only_affects_bootloader_address(self, tmp_path):
         _write(tmp_path, "bootloader.bin")
@@ -127,7 +130,7 @@ class TestScanFirmwareFolder:
         _write(tmp_path, "firmware.bin")
         result = scan_firmware_folder(str(tmp_path), chip_type="esp32s3")
         by_name = {e.file_name: e.address for e in result}
-        assert by_name["bootloader.bin"] == ESP32S3_BOOTLOADER_ADDRESS
+        assert by_name["bootloader.bin"] == "0x0"
         assert by_name["partition-table.bin"] == KNOWN_FIRMWARE_ADDRESSES["partition-table.bin"]
         assert by_name["firmware.bin"] == KNOWN_FIRMWARE_ADDRESSES["firmware.bin"]
 
@@ -143,7 +146,25 @@ class TestResolveBootloaderAddress:
         assert resolve_bootloader_address("esp32") == "0x1000"
 
     def test_esp32s3_returns_0x0(self):
-        assert resolve_bootloader_address("esp32s3") == ESP32S3_BOOTLOADER_ADDRESS
+        assert resolve_bootloader_address("esp32s3") == "0x0"
 
     def test_esp32s3_is_case_and_whitespace_insensitive(self):
-        assert resolve_bootloader_address("  ESP32S3  ") == ESP32S3_BOOTLOADER_ADDRESS
+        assert resolve_bootloader_address("  ESP32S3  ") == "0x0"
+
+    @pytest.mark.parametrize(
+        ("chip", "expected"),
+        [("esp32s2", "0x1000"), ("esp32c3", "0x0"), ("esp32c6", "0x0"), ("esp32h2", "0x0"),
+         ("esp32c5", "0x2000"), ("esp32p4", "0x2000"), ("auto", "0x1000"), ("nonsense", "0x1000")],
+    )
+    def test_offset_follows_the_chip(self, chip, expected):
+        assert resolve_bootloader_address(chip) == expected
+
+    def test_assigning_a_set_adjusts_only_a_default_bootloader_address(self, tmp_path):
+        for name in ("bootloader.bin", "firmware.bin"):
+            (tmp_path / name).write_bytes(b"x")
+        entries = scan_firmware_folder(str(tmp_path))
+        adjusted = apply_bootloader_address(entries, "esp32c3")
+        assert [e.address for e in adjusted] == ["0x0", "0x10000"]
+        assert [e.address for e in entries] == ["0x1000", "0x10000"]
+        entries[0].address = "0x3000"
+        assert apply_bootloader_address(entries, "esp32c3")[0].address == "0x3000"

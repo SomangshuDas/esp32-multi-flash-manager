@@ -83,7 +83,7 @@ def controller(qtbot):
 SUCCESSFUL_SESSION_LINES = [
     "Serial port COM3",
     "Connecting....",
-    "Chip is ESP32-D0WDQ6 (revision 1)",
+    "Chip type:          ESP32-D0WDQ6 (revision v1.0)",
     "Erasing flash (this may take a while)...",
     "Chip erase completed successfully",
     "Writing at 0x00010000... (50 %)",
@@ -254,12 +254,13 @@ class TestMockedSerialEndToEndCancel:
 
 class TestWorkerThreadFullyStoppedOnFinish:
     """
-    Reliability fix: finished_flash is emitted from inside FlashWorker.run()
-    a few instructions before the QThread's OS thread actually exits, so a
-    caller reacting to device_finished/batch_finished used to have no
-    guarantee the thread had truly stopped -- a still-finishing QThread with
-    nothing else keeping it alive could then be raced by whatever ran next
-    (a real, reproducible CI crash: Fatal Python error: Aborted). Both these
+    Reliability: finished_flash is emitted from inside FlashWorker.run()
+    a few instructions before the QThread's OS thread actually exits, so
+    without a wait() a caller reacting to device_finished/batch_finished
+    would have no guarantee the thread had truly stopped -- a
+    still-finishing QThread with nothing else keeping it alive could then
+    be raced by whatever ran next (a real, reproducible CI crash: Fatal
+    Python error: Aborted). Both these
     tests assert on isRunning() with NO extra qtbot.wait() cushion, so a
     regression here (removing the worker.wait() call in
     FlashController._on_worker_finished) would flip them back to flaky/fail.
@@ -320,9 +321,8 @@ def _make_device(tmp_path, name, com_port):
 
 class TestParallelFlashCapEndToEnd:
     """
-    Reliability fix: FlashController.start_batch() used to launch one
-    QThread + one esptool subprocess per device with no limit. These drive
-    real FlashWorker QThreads (mocked serial, as in the rest of this file)
+    Reliability: FlashController.start_batch() caps how many QThreads +
+    esptool subprocesses run at once. These drive real FlashWorker QThreads (mocked serial, as in the rest of this file)
     against a FlashController capped to 1 concurrent device.
     """
 

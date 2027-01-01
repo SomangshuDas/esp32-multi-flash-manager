@@ -3,7 +3,8 @@ profile_dialog.py
 ==================
 Lets the user pick a saved Firmware Profile (e.g. "ESP32 RFID Reader") to
 apply to the currently selected device, save the current device's
-configuration as a new named profile, or delete an existing one.
+configuration as a new named profile, delete an existing one, or export/
+import profiles as shareable JSON files.
 """
 
 from __future__ import annotations

@@ -1,9 +1,9 @@
 """
-Tests for the batch-provisioning-related settings getters added to
+Tests for the batch-provisioning-related settings getters in
 app/utilities/app_settings.py: get_max_parallel_provisions() and
-get_provision_stall_timeout_seconds(). Mirrors the existing (untested
-before this) get_max_parallel_flashes()/get_flash_stall_timeout_seconds()
-shape, so these are exercised the same way going forward.
+get_provision_stall_timeout_seconds(). They mirror the shape of the
+get_max_parallel_flashes()/get_flash_stall_timeout_seconds() getters, so
+both pairs are exercised the same way.
 """
 
 from __future__ import annotations

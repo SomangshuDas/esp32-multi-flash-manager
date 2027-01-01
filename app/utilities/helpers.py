@@ -137,11 +137,10 @@ def timestamp_now() -> str:
 
     A UTC offset is included specifically so that flash-history CSV
     exports aggregated from machines in different time zones/sites can be
-    reliably correlated and sorted -- a bare naive local timestamp (the
-    previous behaviour) is ambiguous once entries from more than one time
-    zone are mixed together. Still splits cleanly into (date_part,
-    time_part) via `.split(" ", 1)` exactly like before, since the offset
-    has no embedded space.
+    reliably correlated and sorted -- a bare naive local timestamp is
+    ambiguous once entries from more than one time zone are mixed
+    together. It still splits cleanly into (date_part, time_part) via
+    `.split(" ", 1)`, since the offset has no embedded space.
     """
     return datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S%z")
 
@@ -304,7 +303,7 @@ def resource_path(*parts: str) -> Path:
         sits next to the executable
 
     Always use this instead of hardcoding ``"resources/..."`` so icons and
-    themes keep working after packaging on every OS.
+    other bundled assets keep working after packaging on every OS.
     """
     if hasattr(sys, "_MEIPASS"):
         base = Path(sys._MEIPASS)  # type: ignore[attr-defined]
@@ -317,7 +316,7 @@ def resource_path(*parts: str) -> Path:
 def propagate_trace_hook() -> None:
     """Re-arm coverage/profiler tracing on the calling thread.
 
-    QThread (used by FlashWorker/ReadWorker/ProvisionWorker) spawns a
+    QThread (used by FlashWorker/ReadWorker/ProvisionWorker/MergeWorker) spawns a
     genuine OS thread on the C++ side via QThread.start(), bypassing
     Python's ``threading`` module entirely -- so coverage.py's tracer,
     which only auto-attaches inside ``threading.Thread._bootstrap_inner``,

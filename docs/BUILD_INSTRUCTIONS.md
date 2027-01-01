@@ -6,7 +6,8 @@ identically on **Windows, macOS, and Linux** via `python run.py`. This
 document covers running it from source, verifying your environment, and
 packaging it into a standalone executable on each of the three platforms.
 
-The exact commands below are also run automatically on every push in
+The exact commands below are also run automatically on every push (other
+than docs-only changes) in
 [`.github/workflows/build.yml`](../.github/workflows/build.yml), which
 builds on `windows-latest`, `macos-latest`, and `ubuntu-latest` — that
 workflow is the source of truth if this document ever drifts from it.
@@ -49,6 +50,7 @@ python -m espsecure version
 python -m espefuse version
 ```
 
+The app needs esptool 5.6.0 or newer (`requirements.txt` enforces it).
 This should print the installed `esptool`/`espsecure`/`espefuse` versions
 (all three ship inside the same `esptool` PyPI package). If any fail, fix
 your Python environment before proceeding — the app calls all three exactly
@@ -90,24 +92,17 @@ Output: `dist\ESP32MultiFlashManager.exe`
 ### macOS
 
 PyInstaller wants a `.icns` file for the app bundle icon rather than the
-`.ico`/`.svg`. Generate one from the bundled SVG once per release:
+`.ico`/`.svg`. A pre-generated `resources/icons/app_icon.icns` is committed
+to the repo and is what CI uses, so you normally don't need to do anything.
+If you change `app_icon.svg`, regenerate it on a Mac with:
 
 ```bash
-mkdir icon.iconset
-for size in 16 32 128 256 512; do
-  sips -z $size $size -s format png resources/icons/app_icon.svg \
-    --out "icon.iconset/icon_${size}x${size}.png"
-  double=$((size * 2))
-  sips -z $double $double -s format png resources/icons/app_icon.svg \
-    --out "icon.iconset/icon_${size}x${size}@2x.png"
-done
-iconutil -c icns icon.iconset -o resources/icons/app_icon.icns
-rm -rf icon.iconset
+bash packaging/macos/make_icns.sh
 ```
 
-(If `sips` can't rasterize SVG directly on your macOS version, export a
-512×512 PNG from the SVG with any tool first and feed that to `sips`
-instead.)
+(It uses `rsvg-convert` from `brew install librsvg` when available, since
+`sips` can't rasterize SVG on every macOS version, and falls back to `sips`
+otherwise. It exits with an error if no valid `.icns` was produced.)
 
 ```bash
 pyinstaller --noconfirm --windowed --onefile \
@@ -138,6 +133,10 @@ pyinstaller --noconfirm --onefile \
 ```
 
 Output: `dist/ESP32MultiFlashManager` (a self-contained ELF binary).
+
+There is no `--icon` flag on Linux: PyInstaller does not embed an icon in
+ELF binaries, so the icon comes from the desktop entry (or the AppImage,
+which rasterizes `app_icon.svg` to PNG, see `packaging/linux/build_appimage.sh`).
 
 For a desktop-integrated launcher, create a `.desktop` entry pointing at
 the built binary and `resources/icons/app_icon.svg` (most Linux desktop
@@ -187,20 +186,21 @@ sudo usermod -a -G dialout $USER
   intercepts a hidden re-exec flag for each tool at startup and dispatches
   straight to that tool's own CLI `main()`, skipping Qt/GUI import overhead
   entirely.
-- Icons and themes are resolved through `resource_path()` in
+- Icons are resolved through `resource_path()` in
   `app/utilities/helpers.py`, which checks for PyInstaller's `sys._MEIPASS`
   first — this is what keeps the window icon working identically whether
   you run from source or from a frozen build, on any OS.
 
 ## 4. Building an installer
 
-Real, tested scripts for this live under [`packaging/`](../packaging) —
-see [`packaging/README.md`](../packaging/README.md) for the full
-breakdown. They wrap the PyInstaller build above into a proper installer
-for each OS, and register the **`.emfm` project file extension** with
-the app in the process, so double-clicking a project file in the file
-manager launches ESP32 Multi Flash Manager directly with that project
-loaded (see `app/main.py::_project_path_from_argv` and
+Scripts for this live under [`packaging/`](../packaging) — see
+[`packaging/README.md`](../packaging/README.md) for the full breakdown
+(including its testing status: the Windows installer has been tested; the
+macOS and Linux installers have not been run on real hardware yet). They
+wrap the PyInstaller build above into a proper installer for each OS, and
+register the **`.emfm` project file extension** with the app in the
+process, so double-clicking a project file in the file manager launches
+ESP32 Multi Flash Manager directly with that project loaded (see `app/main.py::_project_path_from_argv` and
 `ESPFlashApplication.event()` for how the app receives that path on each
 OS).
 
@@ -219,7 +219,7 @@ OS).
   rather than a portable one the next time it checks for updates.
 
   ```powershell
-  .\packaging\windows\build_installer.ps1 -Version 1.1.0
+  .\packaging\windows\build_installer.ps1 -Version 1.2.0
   ```
 
 - **macOS** —
@@ -233,7 +233,7 @@ OS).
   `dist/installer/ESP32MultiFlashManager-<version>.dmg`.
 
   ```bash
-  packaging/macos/build_dmg.sh 1.1.0
+  packaging/macos/build_dmg.sh 1.2.0
   ```
 
 - **Linux** —
@@ -247,14 +247,16 @@ OS).
   `appimagetool` (downloaded automatically if not already on `PATH`).
 
   ```bash
-  packaging/linux/build_appimage.sh 1.1.0
+  packaging/linux/build_appimage.sh 1.2.0
   ```
 
 ## 5. Continuous Integration
 
 [`.github/workflows/build.yml`](../.github/workflows/build.yml) runs on
-every push and pull request to `main` (and can be triggered manually via
-`workflow_dispatch`). For each of `windows-latest`, `macos-latest`, and
+every push and pull request to `main` that touches more than docs (it
+ignores changes limited to `*.md`, `docs/`, `LICENSE`, `.gitignore` and the
+`.github` templates), and can be triggered manually via
+`workflow_dispatch`. For each of `windows-latest`, `macos-latest`, and
 `ubuntu-latest` it:
 
 1. Installs Python 3.12 and the project's dependencies plus PyInstaller.
@@ -262,12 +264,16 @@ every push and pull request to `main` (and can be triggered manually via
    syntax error fails fast.
 3. Imports `app.main` headlessly (`QT_QPA_PLATFORM=offscreen`) as a smoke
    test that the app's import graph and Qt wiring are sound.
-4. Runs the exact PyInstaller command documented above for that OS.
+4. Runs the exact PyInstaller command documented above for that OS
+   (on macOS it first checks that `resources/icons/app_icon.icns` exists
+   and is a valid `.icns`, regenerating it from the SVG if missing, and
+   fails the build if it still can't be produced, so a build never ships
+   silently without its icon).
 5. Uploads the resulting executable/bundle as a build artifact
    (`ESP32MultiFlashManager-windows` / `-macos` / `-linux`), downloadable
    from the workflow run's **Summary** page.
 
-This means every commit gets an actual cross-platform build verification,
+This means every code change gets an actual cross-platform build verification,
 not just a "should work on Linux/macOS" assumption — a build that fails on
 Windows or macOS fails CI, the same as a failing build on Linux would. On
 Linux it additionally validates the packaging `.desktop` entry and MIME XML
@@ -276,7 +282,8 @@ of only surfacing when someone tries to cut a release.
 
 [`.github/workflows/release.yml`](../.github/workflows/release.yml) runs
 whenever a `v*.*.*` tag is pushed. For each OS it does the raw PyInstaller
-build above (as before), then also runs that OS's `packaging/` script and
+build above (the same commands, including the same icon flags and macOS
+icon check, as `build.yml`), then also runs that OS's `packaging/` script and
 attaches **both** the raw executable/bundle *and* the installer
 (`Setup.exe` / `.dmg` / `.AppImage`) to the GitHub Release, so users who
 just want a portable binary and users who want proper OS integration
@@ -287,9 +294,9 @@ get what they need from the same release.
 
 1. Launch the built executable/bundle on a clean machine (or VM) that has
    never had the Python source environment on it.
-2. Confirm `File → New Project`, `Devices → Add Device`, and
-   `Firmware → Auto-Detect Folder...` (pointed at `examples/firmware`) all
-   work.
+2. Confirm `File → New Project`, `Devices → Add Device`, and the Firmware
+   tab's **Auto-Detect Folder...** button (pointed at `examples/firmware`)
+   all work.
 3. Plug in a real ESP32 board, set its port, and try
    `Flash → Upload Selected` against a known-good firmware image to
    confirm the bundled `esptool` launches correctly from inside the frozen

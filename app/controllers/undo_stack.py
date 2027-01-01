@@ -1,10 +1,11 @@
 """
 undo_stack.py
 =============
-Whole-device-list snapshot undo/redo stack backing DeviceController's four
-bulk mutation operations: Batch Edit, bulk device removal, Assign Firmware
-Set to Devices, and CSV import (see ROADMAP.md's "Undo/redo for mutating
-operations" entry for the original design rationale).
+Whole-device-list snapshot undo/redo stack backing every undoable
+DeviceController mutation: adding, removing and duplicating devices, Batch
+Edit, Assign Firmware Set to Devices, CSV and firmware-bundle import, and
+per-device panel edits (see CHANGELOG.md's [0.15.0] entry for the original
+design rationale).
 
 Design choice: operate on whole-device-list snapshots rather than a
 field-level diff/patch system. DeviceConfig (and everything it contains --

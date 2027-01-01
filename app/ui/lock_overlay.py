@@ -8,9 +8,10 @@ window, so a locked bench PC can be left running mid-batch without a
 passer-by being able to touch device settings, firmware, or the Upload/
 Cancel buttons underneath it.
 
-Unlocking requires typing the same special key (a passphrase, hashed with
-SHA-256 and stored via AppSettings -- see MainWindow._on_lock_interface /
-_on_unlock_interface) that was set when the interface was first locked.
+Unlocking requires typing the same special key (a passphrase, stored only
+as a salted PBKDF2-HMAC-SHA256 hash via AppSettings -- see
+app/utilities/key_hashing.py and MainWindow._on_lock_interface /
+_on_unlock_attempt) that was set via Tools -> Set Interface Lock Key....
 This module only renders the prompt and emits what was typed; it never
 sees or stores the real key itself.
 """

@@ -1,10 +1,12 @@
 """
 settings_dialog.py
 ===================
-Application-wide preferences: theme (System Default/dark/light), default
-baud rate, default flash mode, Bin Merge defaults (output filename/
-location, post-merge action), and a shortcut to open the logs folder.
-Persisted via AppSettings (settings.json under the roaming app-data
+Application-wide preferences, grouped into tabs: General (theme --
+System Default/dark/light --, default baud rate and flash mode, Flash Stall
+Timeout, Max Parallel Flashes, Default Device Profile, Auto-Save, Bin Merge defaults, Provisioning), Advanced
+(timing and size limits), Diagnostics (structured JSON logging, the
+diagnostics bundle, Open Logs Folder), Privacy (opt-in local telemetry)
+and Sounds. Persisted via AppSettings (settings.json under the roaming app-data
 folder) so they survive across launches without touching the Windows
 registry.
 """
@@ -92,7 +94,7 @@ from app.utilities.constants import (
 )
 from app.utilities.diagnostics import export_diagnostics_bundle
 from app.utilities.sound_player import play_preview_sound
-from app.utilities.telemetry import clear_local_telemetry
+from app.utilities.telemetry import clear_local_telemetry, telemetry_folder
 
 
 class SettingsDialog(QDialog):
@@ -266,9 +268,9 @@ class SettingsDialog(QDialog):
         return make_scrollable(content)
 
     def _build_advanced_tab(self) -> QWidget:
-        """Previously-hardcoded internals exposed for benches with unusual
-        hardware/timing needs. Defaults match the app's previous
-        hardcoded behavior, so leaving this tab untouched changes nothing."""
+        """Internal timing and size limits exposed for benches with unusual
+        hardware/timing needs. The defaults suit a typical bench, so
+        leaving this tab untouched is fine."""
         content = QWidget()
         layout = QVBoxLayout(content)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -389,6 +391,15 @@ class SettingsDialog(QDialog):
         note.setStyleSheet("color: #8a8f98; font-size: 11px;")
         layout.addWidget(note)
 
+        show_button = QPushButton("Show Local Telemetry Folder")
+        show_button.setAccessibleName("Show Local Telemetry Folder")
+        show_button.setToolTip(
+            "Opens the folder containing telemetry_events.jsonl (it exists only "
+            "once telemetry is enabled and an event has been recorded)."
+        )
+        show_button.clicked.connect(self._show_local_telemetry_folder)
+        layout.addWidget(show_button)
+
         clear_button = QPushButton("Clear Local Telemetry Data")
         clear_button.setAccessibleName("Clear Local Telemetry Data")
         clear_button.clicked.connect(self._clear_local_telemetry)
@@ -476,6 +487,9 @@ class SettingsDialog(QDialog):
             QMessageBox.critical(self, "Export Failed", f"Could not write diagnostics bundle:\n{exc}")
             return
         QMessageBox.information(self, "Diagnostics Bundle Exported", f"Saved to:\n{path}")
+
+    def _show_local_telemetry_folder(self) -> None:
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(telemetry_folder())))
 
     def _clear_local_telemetry(self) -> None:
         clear_local_telemetry()

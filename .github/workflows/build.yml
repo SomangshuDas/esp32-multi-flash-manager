@@ -4,7 +4,8 @@ name: Setup & Build Verification
 # docs/BUILD_INSTRUCTIONS.md, on Windows, macOS, and Linux, so a broken
 # cross-platform build is caught in CI instead of on someone's machine.
 # This is the "does a clean environment even build the app" workflow that
-# runs on every push/PR; packaging/*.iss/.spec/.desktop assets used to cut
+# runs on every push/PR that touches more than docs;
+# packaging/*.iss/.spec/.desktop assets used to cut
 # an actual installer are exercised separately by release.yml when a
 # version tag is pushed (see packaging/README.md).
 
@@ -88,17 +89,34 @@ jobs:
           --collect-all espefuse
           run.py
 
+      - name: Ensure macOS app icon (.icns) exists and is valid
+        if: runner.os == 'macOS'
+        run: |
+          # resources/icons/app_icon.icns is committed. If it is ever missing,
+          # regenerate it from the SVG; either way, fail the build loudly
+          # instead of silently producing an app without the icon.
+          if [ ! -s resources/icons/app_icon.icns ]; then
+            echo "app_icon.icns missing, generating it from app_icon.svg"
+            brew install librsvg
+            bash packaging/macos/make_icns.sh
+          fi
+          test -s resources/icons/app_icon.icns || { echo "::error::resources/icons/app_icon.icns is missing or empty"; exit 1; }
+          [ "$(head -c 4 resources/icons/app_icon.icns)" = "icns" ] || { echo "::error::resources/icons/app_icon.icns is not a valid .icns file"; exit 1; }
+
       - name: Build with PyInstaller (macOS)
         if: runner.os == 'macOS'
         run: >
           pyinstaller --noconfirm --windowed --onefile
           --name ESP32MultiFlashManager
+          --icon resources/icons/app_icon.icns
           --add-data "resources:resources"
           --collect-all esptool
           --collect-all espsecure
           --collect-all espefuse
           run.py
 
+      # No --icon on Linux: PyInstaller does not embed an icon in ELF binaries;
+      # the icon comes from the .desktop entry / AppImage (see packaging/linux).
       - name: Build with PyInstaller (Linux)
         if: runner.os == 'Linux'
         run: >

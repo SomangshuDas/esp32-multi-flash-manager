@@ -2,7 +2,8 @@
 security_worker.py
 ===================
 ProvisionWorker runs entirely inside its own QThread and drives the full
-"provision this device" sequence: generate any keys the user asked to
+"provision this device" sequence: check the chip revision where an eFuse
+burn depends on it (ESP32 Secure Boot V2), generate any keys the user asked to
 generate (offline), then burn the requested eFuse blocks (online, via
 `espefuse`, talking to real hardware) -- one worker instance per device,
 mirroring FlashWorker's shape so the same live-console/status-badge UI
@@ -25,11 +26,13 @@ import time
 
 from PySide6.QtCore import QThread, Signal
 
-from app.flash_engine.esptool_wrapper import FlashProcess
+from app.flash_engine.esptool_wrapper import FlashCommandBuilder, FlashProcess
 from app.flash_engine.security_manager import (
     SecurityCommandBuilder,
     generate_flash_encryption_key,
     generate_signing_key,
+    needs_esp32_revision_check,
+    parse_chip_revision,
 )
 from app.logging_setup.logger import get_logger
 from app.models.device_model import DeviceConfig
@@ -66,7 +69,7 @@ class ProvisionWorker(QThread):
         self._cancel_requested = False
         # Resolved here, on the main thread at construction time, and
         # never re-read from inside run() -- mirrors FlashWorker's own
-        # stall-timeout handling (see its docstring): AppSettings touches
+        # stall-timeout handling (see the comment in its __init__): AppSettings touches
         # os.environ on first use, which can race if first triggered from
         # a background QThread instead of the main thread.
         self._stall_timeout = (
@@ -92,6 +95,15 @@ class ProvisionWorker(QThread):
         sec = self.device.security
 
         try:
+            # ---- Step 0: chip revision gate (online, read-only) ----
+            # Must run before any burn: espefuse refuses Secure Boot V2 on
+            # old ESP32 silicon only after flash encryption is permanent.
+            if needs_esp32_revision_check(self.device):
+                refusal = self._check_esp32_revision(device_id)
+                if refusal:
+                    self._finish(device_id, False, refusal, start_time)
+                    return
+
             # ---- Step 1: key generation (offline, fast) ----
             if sec.enable_flash_encryption and sec.key_source == "generate":
                 self.status_changed.emit(device_id, STATUS_GENERATING_KEY)
@@ -154,8 +166,28 @@ class ProvisionWorker(QThread):
             self._finish(device_id, False, f"Unexpected error: {exc}", start_time)
 
     # ------------------------------------------------------------------
-    def _run_subprocess(self, device_id: str, command: list[str]) -> bool:
-        """Run one espefuse subprocess to completion, streaming its output
+    def _check_esp32_revision(self, device_id: str) -> str:
+        """Read the ESP32's revision with `esptool chip-id`. Returns the
+        reason to refuse the job, or "" when Secure Boot V2 is supported. An
+        unreadable revision refuses too."""
+        self.log_line.emit(device_id, ">>> Checking chip revision for Secure Boot V2...")
+        output: list[str] = []
+        command = FlashCommandBuilder.build_chip_id_args(self.device)
+        succeeded = self._run_subprocess(device_id, command, output)
+        if self._cancel_requested:
+            return "Cancelled before burning any eFuses."
+        revision = parse_chip_revision("\n".join(output)) if succeeded else None
+        if revision is None:
+            return "Could not read the chip revision, so no eFuses were burned. See log above."
+        if revision < (3, 0):
+            return (
+                f"Secure Boot V2 needs ESP32 revision 3.0 or newer; this chip is v{revision[0]}.{revision[1]}. "
+                "No eFuses were burned."
+            )
+        return ""
+
+    def _run_subprocess(self, device_id: str, command: list[str], output: list[str] | None = None) -> bool:
+        """Run one esptool/espefuse subprocess to completion, streaming its output
         into the live log. Returns True on a clean (exit code 0) finish."""
         self.log_line.emit(device_id, ">>> Command: " + " ".join(command))
         self._process = FlashProcess(command)
@@ -165,10 +197,12 @@ class ProvisionWorker(QThread):
                 self._process.terminate()
                 return False
             if line is None:
-                self.log_line.emit(device_id, ">>> No response for 60s -- aborting.")
+                self.log_line.emit(device_id, f">>> No response for {int(self._stall_timeout)}s -- aborting.")
                 self._process.terminate()
                 return False
             self.log_line.emit(device_id, line)
+            if output is not None:
+                output.append(line)
         return_code = self._process.wait(timeout=10)
         return return_code == 0
 

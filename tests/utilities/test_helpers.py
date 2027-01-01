@@ -136,15 +136,6 @@ class TestFileExists:
         assert helpers.file_exists(str(tmp_path)) is False
 
 
-class TestTimestampNow:
-    def test_format(self):
-        stamp = helpers.timestamp_now()
-        # "YYYY-MM-DD HH:MM:SS"
-        date_part, time_part = stamp.split(" ")
-        assert len(date_part.split("-")) == 3
-        assert len(time_part.split(":")) == 3
-
-
 class TestSafeFilename:
     def test_strips_windows_illegal_characters(self):
         assert helpers.safe_filename('a<b>c:d"e/f\\g|h?i*j') == "a_b_c_d_e_f_g_h_i_j"

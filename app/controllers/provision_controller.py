@@ -10,10 +10,10 @@ cap (app.utilities.app_settings.get_max_parallel_provisions) are held in
 a FIFO queue (STATUS_QUEUED) and launched one-for-one as running workers
 finish, instead of firing every requested burn at once.
 
-Before this controller existed, provisioning only had a single-device
-path (app/ui/provision_dialog.py, driving exactly one ProvisionWorker),
-so burning a production batch with security enabled required opening
-that dialog, confirming, and waiting once per device by hand.
+The single-device path (app/ui/provision_dialog.py) drives exactly one
+ProvisionWorker directly; this controller is what lets a production batch
+with security enabled be burned in one confirm-and-run step instead of
+opening that dialog, confirming, and waiting once per device by hand.
 """
 
 from __future__ import annotations

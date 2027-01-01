@@ -1,7 +1,7 @@
 """
 history_model.py
 =================
-Represents one row of the persistent flash-history log: a single flashing
+Represents one row of the flash history: a single flashing
 attempt for a single device, along with its outcome. Used to populate the
 History panel and to export CSV reports for quality/traceability purposes
 on the manufacturing floor.
@@ -29,8 +29,7 @@ class HistoryEntry:
     duration_seconds: float
     result: str  # Completed / Failed / Cancelled
 
-    # Added for QC Verification / Device Traceability. Defaulted so older
-    # project/history files (saved before these fields existed) still load
+    # Added for QC Verification / Device Traceability. Defaulted so data built without these fields still load
     # fine via from_dict -- missing keys just fall back to these defaults.
     id: str = field(default_factory=lambda: uuid.uuid4().hex)
     device_id: str = ""
@@ -61,7 +60,7 @@ class HistoryEntry:
     @staticmethod
     def from_dict(data: dict[str, Any]) -> "HistoryEntry":
         # Filter to known dataclass fields only, so a stray/future key in an
-        # old or hand-edited history file doesn't blow up loading.
+        # old or hand-edited history entry doesn't blow up loading.
         known = {f for f in HistoryEntry.__dataclass_fields__}
         return HistoryEntry(**{k: v for k, v in data.items() if k in known})
 

@@ -13,8 +13,8 @@ platform, which is also what makes a clean "keep my data / remove
 everything" uninstall choice possible.
 
 The public API intentionally mirrors the small subset of QSettings that
-this app actually used (``value`` / ``setValue``) so call sites did not
-need to change beyond swapping the import.
+this app actually uses (``value`` / ``setValue``), so call sites read the
+same as they would with QSettings.
 """
 
 from __future__ import annotations
@@ -113,10 +113,10 @@ class AppSettings:
         same directory, flush+fsync it, then os.replace() it over the
         real path. os.replace is atomic on both POSIX and Windows, so a
         crash/power-loss/kill mid-write can never leave settings.json
-        half-written/truncated (the previous direct
-        ``self._path.open("w")`` could -- corrupting every persisted
-        preference including the recent-projects list and window
-        geometry, discovered only on the next launch).
+        half-written/truncated (a direct ``self._path.open("w")`` could --
+        corrupting every persisted preference including the
+        recent-projects list and window geometry, discovered only on the
+        next launch).
         """
         try:
             self._path.parent.mkdir(parents=True, exist_ok=True)
@@ -177,8 +177,7 @@ def get_flash_stall_timeout_seconds() -> float:
     both FlashWorker and ReadWorker to decide a device has stopped
     responding (see Settings -> General -> "Flash stall timeout").
 
-    Previously FLASH_STALL_TIMEOUT_SECONDS was a hardcoded constant with
-    no way to change it without editing source and rebuilding -- some
+    This is configurable (rather than a hardcoded constant) because some
     boards/USB-serial adapters/OS combinations legitimately need a
     longer grace period (e.g. a slow erase of a large external flash
     chip) than others need for a *shorter* one (faster failure feedback
@@ -205,8 +204,8 @@ def get_max_parallel_flashes() -> int:
     Return the configured cap on how many devices FlashController.start_batch()
     will run concurrently (see Settings -> General -> "Max parallel flashes").
 
-    Previously unbounded: a very large batch launched one QThread + one
-    esptool subprocess per device simultaneously, risking OS thread,
+    The cap exists because an unbounded batch would launch one QThread +
+    one esptool subprocess per device simultaneously, risking OS thread,
     file-descriptor, or USB-bandwidth exhaustion. Falls back to the
     MAX_PARALLEL_FLASHES default, and clamps to
     [MAX_PARALLEL_FLASHES_MIN, MAX_PARALLEL_FLASHES_MAX] so a
@@ -224,7 +223,7 @@ def get_max_parallel_flashes() -> int:
 def get_max_parallel_provisions() -> int:
     """
     Return the configured cap on how many devices ProvisionController.start_batch()
-    will burn eFuses on concurrently (see Settings -> Provisioning -> "Max
+    will burn eFuses on concurrently (see Settings -> General -> Provisioning -> "Max
     Parallel Provisions"). Mirrors get_max_parallel_flashes() above -- falls
     back to the MAX_PARALLEL_PROVISIONS default, and clamps to
     [MAX_PARALLEL_PROVISIONS_MIN, MAX_PARALLEL_PROVISIONS_MAX] so a
@@ -242,11 +241,10 @@ def get_max_parallel_provisions() -> int:
 def get_provision_stall_timeout_seconds() -> float:
     """
     Return the configured stall timeout for provisioning (eFuse-burning)
-    subprocesses (see Settings -> Provisioning -> "Provision Stall
+    subprocesses (see Settings -> General -> Provisioning -> "Provision Stall
     Timeout"). Mirrors get_flash_stall_timeout_seconds() above -- falls
     back to the PROVISION_STALL_TIMEOUT_SECONDS default, and clamps to
     [PROVISION_STALL_TIMEOUT_MIN_SECONDS, PROVISION_STALL_TIMEOUT_MAX_SECONDS].
-    Previously this value was a bare literal with no user-facing override.
     """
     settings = get_settings()
     try:
@@ -303,7 +301,7 @@ def get_project_lock_stale_seconds() -> int:
 
 def get_undo_stack_depth() -> int:
     """Return the configured max number of undo/redo snapshots kept for
-    bulk device mutations (Settings -> Advanced -> "Undo History Depth").
+    undoable device changes (Settings -> Advanced -> "Undo History Depth").
     Falls back to UNDO_STACK_DEPTH and clamps to [UNDO_STACK_DEPTH_MIN,
     UNDO_STACK_DEPTH_MAX]."""
     from app.utilities.constants import (

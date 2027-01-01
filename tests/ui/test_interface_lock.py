@@ -4,7 +4,8 @@ Tests for Interface Lock (Settings Lock vs Full Lock) in app/ui/main_window.py.
 Settings Lock: the window stays usable (uploads, Serial Monitor, live
 logs) but controls that change WHAT gets flashed and WHERE are disabled
 -- Batch Edit, Firmware Profiles, Assign Firmware Set, the Firmware /
-Device Settings / Security panels, and deleting devices.
+Device Settings / Security panels, CSV and firmware-bundle import, batch
+provisioning, Undo/Redo, and deleting devices.
 
 Full Lock: the entire window (menu bar, central widget, docks, toolbars,
 every action) is disabled behind a modal LockOverlay until the correct
@@ -112,8 +113,8 @@ class TestSettingsLockBlocksDocumentedActions:
 
 class TestLegacyKeyHashUpgrade:
     """
-    The Interface Lock key hash used to be a single unsalted SHA-256
-    round -- verify_lock_key still accepts that old format, and a
+    Older releases stored the Interface Lock key hash as a single unsalted
+    SHA-256 round -- verify_lock_key still accepts that old format, and a
     successful verification against it silently upgrades the stored
     hash to the new salted/stretched format so a key set on an older
     release keeps working without ever forcing a reset.

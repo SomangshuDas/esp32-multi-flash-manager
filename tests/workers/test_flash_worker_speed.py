@@ -74,8 +74,8 @@ class TestUpdateSpeedSingleFile:
         """
         A rolling window means throughput is computed from the delta
         between the newest sample and the oldest sample *still inside
-        the window*, not from t=0 -- this is the actual bug being fixed
-        (see flash_worker.py's docstring on _update_speed).
+        the window*, not from t=0 (see flash_worker.py's docstring on
+        _update_speed).
         """
         device = _device_with_entries(("0x10000", 100_000))
         worker = _worker(device)
@@ -98,7 +98,7 @@ class TestUpdateSpeedSingleFile:
         worker._update_speed("dev", start_time=0.0, address="0x18000")
 
         last_speed = speeds[-1]
-        # A whole-run cumulative average (the old, buggy behaviour) would
+        # A whole-run cumulative average would
         # be roughly 50000 bytes / 10.5s / 1024 =~ 4.65 KiB/s -- badly
         # understating the burst that just happened. The rolling window
         # should report something much closer to the true instantaneous
@@ -110,7 +110,7 @@ class TestUpdateSpeedSingleFile:
 class TestUpdateSpeedMultiFile:
     def test_second_file_accounts_for_first_files_full_size(self, monkeypatch):
         """
-        The core multi-file bug: esptool's write-cursor address resets to
+        The multi-file case: esptool's write-cursor address resets to
         each file's own start address, but bytes-done must still count
         every earlier file's full size -- otherwise the reported speed
         would look like it dropped to near-zero the moment a second file

@@ -11,7 +11,12 @@ QStatusBar { background-color: #ffffff; }
 QMenuBar { background-color: #ffffff; }
 QMenuBar::item:selected { background-color: #e4e8f5; }
 QMenu { background-color: #ffffff; border: 1px solid #d5d8dd; }
+QMenu::item {
+    padding: 6px 32px 6px 24px;
+    min-width: 220px;
+}
 QMenu::item:selected { background-color: #3a6df0; color: white; }
+QMenu::separator { height: 1px; background: #d5d8dd; margin: 4px 8px; }
 
 QGroupBox {
     border: 1px solid #d5d8dd;
@@ -44,6 +49,20 @@ QLineEdit, QComboBox, QSpinBox, QTextEdit, QPlainTextEdit {
     selection-background-color: #3a6df0;
 }
 QComboBox QAbstractItemView { background-color: #ffffff; selection-background-color: #3a6df0; }
+
+/* Disabled state -- see the matching comment in DARK_QSS. */
+QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled, QTextEdit:disabled, QPlainTextEdit:disabled {
+    background-color: #eceef1;
+    color: #a2a6ad;
+    border: 1px solid #d5d8dd;
+}
+QLabel:disabled { color: #a2a6ad; }
+QCheckBox:disabled, QRadioButton:disabled { color: #a2a6ad; }
+QMenuBar::item:disabled { color: #a2a6ad; }
+QMenu::item:disabled { color: #b0b4bb; }
+QTabBar::tab:disabled { color: #b0b4bb; }
+QGroupBox:disabled { color: #a2a6ad; }
+QToolBar QToolButton:disabled { color: #a2a6ad; }
 
 QTableWidget, QTreeWidget, QListWidget {
     background-color: #ffffff;

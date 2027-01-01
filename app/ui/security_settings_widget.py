@@ -8,7 +8,7 @@ cryptography itself). Mirrors DeviceSettingsWidget's commit-on-change
 pattern so it plugs into the same locking (mid-flash / Settings Lock)
 behaviour MainWindow already applies to the Firmware/Device Settings tabs.
 
-The irreversibility warning required by the spec is surfaced right here in
+The irreversibility warning is surfaced right here in
 the tab itself (not just in documentation) via a permanent, always-visible
 banner, and again -- unskippably -- in ProvisionConfirmDialog before any
 eFuse write actually runs (see provision_dialog.py).

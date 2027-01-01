@@ -1,6 +1,6 @@
 """
 Tests for app/ui/validation_dialog.py's dry-run framing -- see
-ROADMAP.md's "Dry-run / pre-flight simulation mode" entry. A dry-run
+CHANGELOG.md's [0.15.0] entry ("Dry-run / pre-flight simulation mode"). A dry-run
 report is purely informational (it isn't gating an Upload click), so the
 dialog must always show a single Close button regardless of whether
 errors were found, and use dry-run-specific title/note text.

@@ -9,13 +9,13 @@ and makes future firmware/chip support trivial to extend.
 from __future__ import annotations
 
 APP_NAME = "ESP32 Multi Flash Manager"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 ORG_NAME = "Somangshu Das"
 
 # --------------------------------------------------------------------------
-# Chip / flashing parameter choices (mirrors what esptool.py itself accepts)
+# Chip / flashing parameter choices (mirrors what esptool itself accepts)
 # --------------------------------------------------------------------------
-# This list is now only a LAST-RESORT FALLBACK. At startup the app queries
+# This list is only a LAST-RESORT FALLBACK. At startup the app queries
 # the installed `esptool` package itself for the chips it actually supports
 # (see app/utilities/chip_detect.py) so newly-released chip targets show up
 # automatically without a code change here. This constant is only used if
@@ -74,6 +74,9 @@ SETTINGS_KEY_THEME = "theme"
 # Known firmware image name -> default flash address mapping.
 # Used by the auto-detection engine when a firmware folder is imported.
 # Addresses follow Espressif's standard ESP-IDF partition layout.
+# The "bootloader.bin" value is the ESP32 / ESP32-S2 one; other chips use a
+# different offset -- see app.firmware_manager.auto_detect.
+# resolve_bootloader_address().
 # --------------------------------------------------------------------------
 KNOWN_FIRMWARE_ADDRESSES: dict[str, str] = {
     "bootloader.bin": "0x1000",
@@ -84,21 +87,6 @@ KNOWN_FIRMWARE_ADDRESSES: dict[str, str] = {
     "firmware.bin": "0x10000",
     "app.bin": "0x10000",
 }
-
-# --------------------------------------------------------------------------
-# ESP32-S3 bootloader address override.
-#
-# The 0x1000 bootloader address above is correct for the original ESP32,
-# but ESP32-S3 boards have been observed to fail to boot (hang/reset loop)
-# when the bootloader is flashed there -- flashing it at 0x0 instead fixes
-# it. See app.firmware_manager.auto_detect.resolve_bootloader_address(),
-# which every automatic bootloader-address assignment (folder auto-detect,
-# .zip manifest import) routes through, and
-# app.flash_engine.validator, which warns if an ESP32-S3 device still has
-# an enabled firmware row at the classic 0x1000 address.
-# --------------------------------------------------------------------------
-ESP32S3_CHIP = "esp32s3"
-ESP32S3_BOOTLOADER_ADDRESS = "0x0"
 
 # --------------------------------------------------------------------------
 # Device status enum values (kept as plain strings for JSON-friendliness)
@@ -157,8 +145,8 @@ FLASH_STALL_TIMEOUT_MAX_SECONDS = 600.0
 
 # --------------------------------------------------------------------------
 # Reliability: cap on how many devices FlashController.start_batch() will
-# run concurrently. Previously unbounded -- a very large batch (dozens or
-# more devices) launched one QThread + one esptool subprocess per device
+# run concurrently. Without a cap, a very large batch (dozens or more
+# devices) would launch one QThread + one esptool subprocess per device
 # all at once, risking OS thread, file-descriptor, or USB-bandwidth
 # exhaustion. Devices beyond this cap are queued (STATUS_QUEUED) and
 # launched one-for-one as running workers finish. Configurable from
@@ -169,19 +157,17 @@ SETTINGS_KEY_MAX_PARALLEL_FLASHES = "max_parallel_flashes"
 MAX_PARALLEL_FLASHES_MIN = 1
 MAX_PARALLEL_FLASHES_MAX = 64
 
-# Same idea as FLASH_STALL_TIMEOUT_SECONDS above but for the read-only
+# Same idea as FLASH_STALL_TIMEOUT_SECONDS above but for the
 # eFuse-burning/provisioning subprocess (app/workers/security_worker.py) --
 # kept as its own named constant (rather than reusing
 # FLASH_STALL_TIMEOUT_SECONDS) because burning/reading eFuses is a
 # different operation with a different expected duration, even though the
-# current default happens to be a round number too. Previously this was a
-# bare literal (60.0) hardcoded directly in security_worker.py.
+# current default happens to be a round number too.
 PROVISION_STALL_TIMEOUT_SECONDS = 60.0
 
 # settings.json key letting the user tune PROVISION_STALL_TIMEOUT_SECONDS
-# from Settings -> Provisioning, mirroring
-# SETTINGS_KEY_FLASH_STALL_TIMEOUT_SECONDS above -- previously this value
-# had no user-facing override at all.
+# from Settings -> General -> Provisioning, mirroring
+# SETTINGS_KEY_FLASH_STALL_TIMEOUT_SECONDS above.
 SETTINGS_KEY_PROVISION_STALL_TIMEOUT_SECONDS = "provision_stall_timeout_seconds"
 PROVISION_STALL_TIMEOUT_MIN_SECONDS = 10.0
 PROVISION_STALL_TIMEOUT_MAX_SECONDS = 600.0
@@ -189,10 +175,9 @@ PROVISION_STALL_TIMEOUT_MAX_SECONDS = 600.0
 # --------------------------------------------------------------------------
 # Batch provisioning (eFuse burning across multiple devices at once -- see
 # app/controllers/provision_controller.py). Mirrors MAX_PARALLEL_FLASHES:
-# provisioning previously only ever ran one device at a time (one
-# ProvisionDialog per device, opened manually), so a production batch with
-# security enabled meant repeating the whole confirm-and-burn flow by hand
-# for every device. Devices beyond this cap are queued (STATUS_QUEUED) and
+# without it, a production batch with security enabled would mean
+# repeating the whole confirm-and-burn flow by hand for every device (one
+# ProvisionDialog per device, opened manually). Devices beyond this cap are queued (STATUS_QUEUED) and
 # launched one-for-one as running provisioning workers finish, for the same
 # OS-thread / USB-bandwidth reasons as parallel flashing. Aligned with
 # MAX_PARALLEL_FLASHES's default (both 8) so a bench sized for parallel
@@ -213,7 +198,7 @@ PROJECT_FILE_FILTER = "ESP32 Multi Flash Manager Project (*.emfm)"
 # The old pre-rename ".efmproj" extension (and its whole fallback-read/
 # forced-migration compatibility path -- see ProjectController and
 # MainWindow's git history) was discontinued in 1.0.0. Only the current
-# .emfm extension is recognized anywhere in the app now: the Open dialog
+# .emfm extension is recognized anywhere in the app: the Open dialog
 # filter, the file-association/double-click launch path (app/main.py),
 # and every installer/packaging manifest.
 FIRMWARE_FILE_FILTER = "Firmware Binary (*.bin)"
@@ -276,9 +261,8 @@ PORT_SCAN_INTERVAL_MS = 2000
 LIVE_LOG_MAX_LINES = 10000
 
 # --------------------------------------------------------------------------
-# Advanced settings (Settings -> Advanced). These were previously bare
-# module-level constants with no user-facing override -- exposed here so a
-# bench with unusual hardware (e.g. a USB hub that enumerates slowly, or a
+# Advanced settings (Settings -> Advanced). These are exposed as
+# user-tunable settings so a bench with unusual hardware (e.g. a USB hub that enumerates slowly, or a
 # very long-running batch that wants a smaller live-log footprint) can tune
 # them without editing source and rebuilding. Each getter in app_settings.py
 # falls back to the literal below and clamps to its MIN/MAX pair, mirroring
@@ -335,7 +319,7 @@ TELEMETRY_LOG_FILENAME = "telemetry_events.jsonl"
 # flashes the same handful of chip/firmware combinations doesn't need to
 # re-pick settings by hand on every "Add Device". Blank (the default) means
 # "no default -- new devices keep the app's ordinary built-in defaults",
-# preserving previous behavior for anyone who hasn't set one.
+# so nothing changes for anyone who hasn't set one.
 SETTINGS_KEY_DEFAULT_DEVICE_PROFILE = "default_device_profile"
 DEFAULT_DEVICE_PROFILE_NONE = ""
 
@@ -409,7 +393,8 @@ DEFAULT_MERGE_POST_ACTION = MERGE_POST_ACTION_ADD_DESELECT
 #   Monitor, viewing logs, adding/duplicating devices all keep working)
 #   but editing anything that changes what gets flashed and to where --
 #   ports, chip/flash settings, the firmware list, Batch Edit, Assign
-#   Firmware Set, Firmware Profiles, and deleting devices -- is disabled.
+#   Firmware Set, Firmware Profiles, CSV and firmware-bundle import, batch
+#   provisioning, Undo/Redo, and deleting devices -- is disabled.
 #   Meant for a bench that's handed to less-trusted operators who should
 #   only be able to run the flashing job already configured for them, not
 #   reconfigure it.
@@ -499,9 +484,10 @@ SECURE_BOOT_SCHEMES = ["rsa3072", "ecdsa192", "ecdsa256", "ecdsa384"]
 DEFAULT_SECURE_BOOT_SCHEME = "rsa3072"
 
 # Chips using the legacy (pre-"unified eFuse table") espefuse command shape,
-# where `burn-key <BLOCK> <KEYFILE>` takes a fixed purpose name baked into
-# the block itself (flash_encryption / secure_boot_v1 / secure_boot_v2)
-# rather than a separate --keypurpose argument. Every other chip esptool
+# where `burn-key <BLOCK> <KEYFILE>` takes a fixed block name that implies the
+# purpose (flash_encryption / secure_boot_v1) rather than a separate
+# key-purpose argument; Secure Boot V2 there uses `burn-key-digest` with no
+# block name. Every other chip esptool
 # supports uses the newer BLOCK_KEYn + explicit key-purpose scheme. Kept as
 # a simple set here (not queried dynamically like SUPPORTED_CHIPS) because
 # espefuse itself -- not esptool -- draws this line, and it has been stable
@@ -511,7 +497,11 @@ DEFAULT_SECURE_BOOT_SCHEME = "rsa3072"
 LEGACY_EFUSE_CHIPS = {"esp32"}
 
 # espefuse burn-key purposes for chips on the unified eFuse table scheme.
-UNIFIED_KEY_PURPOSE_FLASH_ENCRYPTION = "XTS_AES_256_KEY"
+UNIFIED_KEY_PURPOSE_FLASH_ENCRYPTION = "XTS_AES_128_KEY"
+UNIFIED_KEY_PURPOSE_FLASH_ENCRYPTION_256 = "XTS_AES_256_KEY"
+# Chips whose espefuse accepts the XTS_AES_256_KEY purpose (64-byte key file).
+# Such a key occupies two consecutive key blocks: the chosen one and the next.
+XTS_AES_256_CHIPS = {"esp32s2", "esp32s3", "esp32p4", "esp32h4", "esp32s31", "esp32e22"}
 UNIFIED_KEY_PURPOSE_SECURE_BOOT_V2 = "SECURE_BOOT_DIGEST0"
 # espefuse block names, legacy scheme (ESP32 only).
 LEGACY_BLOCK_FLASH_ENCRYPTION = "flash_encryption"
@@ -572,8 +562,8 @@ READ_MODE_LABELS = {
 }
 
 # Default region read back by "Read Flash Region..." when the user hasn't
-# entered their own address/size -- the first 4KB, covering the bootloader
-# on chips that place it at the conventional 0x1000 address.
+# entered their own address/size -- the first 4KB (0x0-0xFFF), which holds the
+# start of the bootloader on chips whose bootloader offset is 0x0.
 DEFAULT_READ_FLASH_ADDRESS = "0x0"
 DEFAULT_READ_FLASH_SIZE = "0x1000"
 
@@ -581,9 +571,10 @@ DEFAULT_READ_FLASH_SIZE = "0x1000"
 # Auto-Save (app/ui/settings_dialog.py, app/ui/main_window.py)
 # --------------------------------------------------------------------------
 # Minutes between automatic saves; 0 means "Disabled". A brand-new project
-# that has never been saved to disk (no current_file_path yet) is always
-# skipped -- there is nowhere to auto-save it to yet, and silently picking
-# a location on the user's behalf would be surprising.
+# that has never been saved to disk (no current_file_path yet) is protected
+# through the crash-recovery slot instead (see the recovery-slot comment
+# above) -- there is no destination file to auto-save it to, and silently
+# picking a location on the user's behalf would be surprising.
 AUTOSAVE_INTERVAL_DISABLED = 0
 AUTOSAVE_INTERVAL_OPTIONS = [0, 1, 2, 5, 10, 15, 30]
 AUTOSAVE_INTERVAL_LABELS = {
@@ -683,9 +674,10 @@ MAX_FIRMWARE_ENTRIES_PER_DEVICE = 200
 # --------------------------------------------------------------------------
 # Undo/Redo (app/controllers/undo_stack.py, app/controllers/device_controller.py)
 # --------------------------------------------------------------------------
-# Ctrl+Z / Ctrl+Y coverage for the four bulk device-mutation operations:
-# Batch Edit, bulk device removal, Assign Firmware Set to Devices, and CSV
-# import. Implemented as a bounded stack of whole-device-list snapshots
+# Ctrl+Z / Ctrl+Shift+Z coverage for every device-mutating operation (add,
+# remove, duplicate, Batch Edit, Assign Firmware Set to Devices, CSV and
+# firmware-bundle import, per-device panel edits). Implemented as a bounded
+# stack of whole-device-list snapshots
 # (see undo_stack.py's module docstring for why whole-snapshot rather than
 # field-level diffing was chosen) -- this constant caps how many snapshots
 # are kept in memory at once. Exposed in Settings -> Advanced since a bench
@@ -707,7 +699,7 @@ REDO_SHORTCUT = "Ctrl+Shift+Z"
 # an extension of csv_import.py (device rows) plus
 # firmware_manager/auto_detect.py (folder-to-firmware-list resolution).
 # The manifest itself is plain CSV with a fixed column layout below, kept
-# deliberately simple (no JSON manifest format yet -- see ROADMAP.md) so it
+# deliberately simple (no JSON manifest format) so it
 # can be hand-edited or generated by any spreadsheet tool.
 ZIP_MANIFEST_FILENAME = "manifest.csv"
 ZIP_MANIFEST_FILE_FILTER = "Firmware Bundle (*.zip)"

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
 
+from app.firmware_manager.auto_detect import apply_bootloader_address
 from app.controllers.undo_stack import UndoStack
 from app.logging_setup.logger import get_logger
 from app.models.device_model import DeviceConfig
@@ -51,16 +52,16 @@ class DeviceController(QObject):
     def __init__(self, project: ProjectModel, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.project = project
-        # Traceability bug fix: apply_to_all/apply_to_selected/
-        # apply_firmware_to_devices used to mutate a DeviceConfig
-        # regardless of whether FlashController.is_busy() was true for it.
-        # Because FlashWorker holds a live reference to that same object,
-        # renaming a device or reassigning its port mid-flash via Batch
-        # Edit made the resulting history entry reflect the *new* values
-        # rather than what was actually flashed. When a FlashController is
-        # wired in (see set_flash_controller / main_window.py wiring),
-        # the three batch-mutation methods below skip busy devices instead
-        # of silently corrupting their in-flight history record.
+        # Traceability guard: apply_to_all/apply_to_selected/
+        # apply_firmware_to_devices must not mutate a DeviceConfig that
+        # FlashController.is_busy() reports as mid-flash. FlashWorker holds
+        # a live reference to that same object, so renaming a device or
+        # reassigning its port mid-flash via Batch Edit would make the
+        # resulting history entry reflect the *new* values rather than what
+        # was actually flashed. When a FlashController is wired in (see
+        # set_flash_controller / main_window.py wiring), the three
+        # batch-mutation methods below skip busy devices instead of
+        # silently corrupting their in-flight history record.
         self._flash_controller: "FlashController | None" = None
         # See app/controllers/undo_stack.py's module docstring for the
         # whole-snapshot design rationale. Depth is read from Settings ->
@@ -80,7 +81,7 @@ class DeviceController(QObject):
     def set_flash_controller(self, flash_controller: "FlashController") -> None:
         """Wire in the FlashController used to guard batch-mutation methods
         against editing a device that's currently mid-flash. See the
-        docstring on __init__ for the bug this closes."""
+        comment in __init__ for why."""
         self._flash_controller = flash_controller
 
     def _is_device_busy(self, device_id: str) -> bool:
@@ -115,10 +116,11 @@ class DeviceController(QObject):
         return self.undo_stack.redo_description()
 
     def undo(self) -> bool:
-        """Revert the most recent Batch Edit / bulk removal / Assign
-        Firmware Set / CSV import. Returns False if there was nothing to
-        undo. Devices currently mid-flash are never touched by these
-        operations in the first place (see __init__ docstring), so undo
+        """Revert the most recent undoable device change (add, remove,
+        duplicate, Batch Edit, Assign Firmware Set, CSV / firmware-bundle
+        import, or a per-device panel edit). Returns False if there was
+        nothing to undo. Devices currently mid-flash are never touched by these
+        operations in the first place (see the comment in __init__), so undo
         never needs to special-case a busy device."""
         snapshot = self.undo_stack.undo()
         if snapshot is None:
@@ -327,7 +329,7 @@ class DeviceController(QObject):
         in the project, then emit device_updated for each. Used by the
         Batch Editing dialog (e.g. set baud_rate=115200 for all devices).
         Devices currently mid-flash (FlashController.is_busy()) are
-        skipped -- see __init__ docstring for why.
+        skipped -- see the comment in __init__ for why.
         """
         before = self._snapshot()
         skipped = 0
@@ -378,8 +380,8 @@ class DeviceController(QObject):
         self.undo_stack_changed.emit()
 
     # ------------------------------------------------------------------
-    # Batch-mutation preview (diff before applying) -- see ROADMAP.md's
-    # "Diff / preview step for Batch Edit and Assign Firmware Set" entry.
+    # Batch-mutation preview (diff before applying) -- see CHANGELOG.md's
+    # [0.15.0] entry ("Diff / preview step for Batch Edit and Assign Firmware Set").
     # These are read-only: they never mutate project state, only report
     # what a subsequent apply_to_selected/apply_firmware_to_devices/
     # add_tag_to_devices call would actually change, so the UI can show a
@@ -436,7 +438,6 @@ class DeviceController(QObject):
                 return "(none)"
             return ", ".join(f"{e.file_name}@{e.address}" for e in firmware_list)
 
-        new_summary = _summary(entries)
         changes: list[tuple[str, str, str, str]] = []
         for device_id in device_ids:
             if self._is_device_busy(device_id):
@@ -445,6 +446,7 @@ class DeviceController(QObject):
             if device is None:
                 continue
             old_summary = _summary(device.firmware)
+            new_summary = _summary(apply_bootloader_address(entries, device.chip_type))
             if old_summary == new_summary:
                 continue
             changes.append((device_id, device.name, old_summary, new_summary))
@@ -457,11 +459,12 @@ class DeviceController(QObject):
         produced by `scan_firmware_folder()`), so one imported "firmware
         set" can be stamped onto many devices (all of them, or just a
         selected subset) in one step instead of re-importing per device.
-        Each device gets its own `FirmwareEntry.duplicate()`s (fresh ids)
-        so editing one device's addresses later never mutates another
+        Each device gets its own copies (fresh ids, with the bootloader
+        address adjusted to its chip -- see apply_bootloader_address()), so
+        editing one device's addresses later never mutates another
         device's copy. Returns the number of devices updated. Devices
         currently mid-flash (FlashController.is_busy()) are skipped -- see
-        __init__ docstring for why.
+        the comment in __init__ for why.
         """
         before = self._snapshot()
         updated = 0
@@ -473,7 +476,7 @@ class DeviceController(QObject):
             device = self.get_device(device_id)
             if device is None:
                 continue
-            device.firmware = [entry.duplicate() for entry in entries]
+            device.firmware = apply_bootloader_address(entries, device.chip_type)
             self.device_updated.emit(device.id)
             updated += 1
         logger.info("Applied firmware set (%d file(s)) to %d device(s)", len(entries), updated)

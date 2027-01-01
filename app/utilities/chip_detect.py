@@ -3,12 +3,12 @@ chip_detect.py
 ===============
 Dynamic chip-support detection.
 
-Chip Type dropdowns used to be a hardcoded list (SUPPORTED_CHIPS in
-constants.py) that only ever grew when someone remembered to edit it after
-a new esptool release. That silently went stale: esptool itself gains new
-chip targets (esp32c5, esp32p4, ...) far more often than this app gets a
-new release, so the dropdown and the validator could both be wrong about
-what the bundled esptool can actually flash.
+Chip Type dropdowns are not driven by a hardcoded list (SUPPORTED_CHIPS in
+constants.py), because such a list only grows when someone remembers to
+edit it after a new esptool release, so it silently goes stale: esptool
+itself gains new chip targets (esp32c5, esp32p4, ...) far more often than
+this app gets a new release, so the dropdown and the validator could both
+be wrong about what the bundled esptool can actually flash.
 
 detect_supported_chips() asks the installed `esptool` package directly
 (esptool.targets.CHIP_LIST) at startup instead. This is an in-process

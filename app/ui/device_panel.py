@@ -63,6 +63,8 @@ class DevicePanel(QWidget):
     duplicate_devices_requested(list)
     upload_requested(list)          - list[device_id] to upload
     cancel_requested(list)          - list[device_id] to cancel
+    tag_filter_changed(str)         - selected tag filter
+    sort_mode_changed(str)          - selected sort mode
     """
 
     selection_changed = Signal(object)

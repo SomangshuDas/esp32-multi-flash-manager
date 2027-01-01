@@ -14,9 +14,9 @@ This module owns:
   - run_merge: builds the esptool command (via FlashCommandBuilder) and
     runs it synchronously. Kept for callers that already run off the GUI
     thread (and for this module's own test suite); the Merge Bins dialog
-    itself no longer calls this directly -- see app/workers/merge_worker.py
+    itself does not call this directly -- see app/workers/merge_worker.py
     (MergeWorker), which runs the same esptool invocation on a background
-    QThread so a large/slow merge no longer freezes the GUI.
+    QThread so a large/slow merge doesn't freeze the GUI.
 """
 
 from __future__ import annotations

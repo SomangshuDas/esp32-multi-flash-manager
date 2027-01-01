@@ -32,6 +32,7 @@ from app.project_manager.project_io import (
     save_autosave_recovery,
     save_project,
 )
+from app.utilities.telemetry import TelemetryEvent, record_event
 
 logger = get_logger(__name__)
 
@@ -91,6 +92,7 @@ class ProjectController(QObject):
         self.current_file_path = file_path
         self.dirty = False
         self.project_loaded.emit(self.project)
+        record_event(TelemetryEvent.PROJECT_OPENED, {"device_count": len(project.devices)})
 
         # Advisory only: a locked-by-someone-else project still opens
         # normally (this may be a stale lock from a crash, or the user
@@ -141,14 +143,12 @@ class ProjectController(QObject):
         """
         Periodic autosave tick (see MainWindow._on_autosave_timeout).
 
-        Previously this only ever did anything when current_file_path was
-        already set -- a brand-new, never-saved project had no
-        destination to autosave to and was silently left completely
-        unprotected until the user's first manual Save, so a crash/power
-        loss before that point lost the whole session with nothing to
-        recover. Routes to the crash-recovery slot instead in that case
-        (see project_io.save_autosave_recovery) -- never treated as a
-        real save (current_file_path/dirty are untouched), purely a
+        Covers never-saved projects too: a brand-new project has no
+        destination file to autosave to, so without a fallback a crash or
+        power loss before the user's first manual Save would lose the
+        whole session. In that case it routes to the crash-recovery slot
+        instead (see project_io.save_autosave_recovery) -- never treated
+        as a real save (current_file_path/dirty are untouched), purely a
         safety net.
         """
         if self.current_file_path:

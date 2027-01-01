@@ -2,9 +2,10 @@
 
 This guide walks through day-to-day use of the application on a
 manufacturing or lab bench. It's also one click away inside the app
-itself via **Help → User Manual**, which always opens this
-same file on GitHub so it's never out of sync with the version you're
-running.
+itself via **Help → User Manual**, which opens the latest copy of this
+file on GitHub (the `main` branch). If you're running an older release,
+it may describe features your version doesn't have yet — compare
+**Help → About** against `CHANGELOG.md`.
 
 ## 1. Launching the app
 
@@ -20,7 +21,7 @@ binary on Linux.
 
 If you installed the app via one of the installers under `packaging/`
 (`Setup.exe` on Windows, the `.dmg` on macOS, or the `.AppImage` on
-Linux — see §10 for more) you can also just **double-click any `.emfm`
+Linux — see §12 for more) you can also just **double-click any `.emfm`
 file**: the app launches directly with that project already loaded, no
 manual `File → Open Project` step needed.
 
@@ -30,7 +31,8 @@ is simply brought to the front instead.
 
 ![The app on first launch, with no devices added yet](images/main-window.png)
 
-The **Help** menu gives quick access to this manual and the About dialog:
+The **Help** menu gives quick access to this manual, the diagnostics bundle
+export and the About dialog:
 
 ![Help menu open](images/help-menu.png)
 
@@ -64,19 +66,20 @@ The **Help** menu gives quick access to this manual and the About dialog:
    in: Friendly Name, Port (pick from the live dropdown or type one),
    Chip Type, Upload Speed, Flash Mode/Frequency/Size, and the flashing
    toggles (Erase / Reset / Compression / Stub Loader). You can
-   also add raw extra `esptool` arguments in **Custom Flash Arguments**.
-   Flash verification now happens automatically after every write (esptool
-   v5+), so there is no longer a separate Verify toggle.
+   also add raw extra `esptool` arguments in **Custom Flash Arguments**,
+   and comma-separated **Tags** to group devices (see §20).
+   Flash verification happens automatically after every write (esptool
+   v5+), so there is no separate Verify toggle.
    The **Chip Type** list is populated at startup from your installed
    `esptool` itself, so it always matches what your copy of esptool can
-   actually flash (see §24 "Troubleshooting" for what happens if a
+   actually flash (see §23 "Troubleshooting" for what happens if a
    project uses a chip your esptool no longer supports).
 3. Switch to the **Firmware** tab to add `.bin` files (see next section).
 
 To quickly configure many similar boards, configure one device fully, then
-select it and click **Duplicate** — the clone keeps every setting except
-its port (which is left blank so you don't accidentally double-flash
-the same port).
+select it and click **Duplicate** — the clone (named "<name> (Copy)") keeps
+every setting except its port (which is left blank so you don't
+accidentally double-flash the same port).
 
 ![Three devices added to the device list](images/devices-added.png)
 
@@ -95,8 +98,8 @@ Right-click a device in the list for quick actions:
 
 On the **Firmware** tab for a device, you have four ways to add files:
 
-- **Add BIN...** — pick one or more `.bin` files manually; you set the
-  address afterwards.
+- **Add BIN...** — pick one or more `.bin` files manually; each is added
+  at the default address `0x10000`, which you then edit to the right one.
 - **Auto-Detect Folder...** — point at a build output directory (e.g. your
   ESP-IDF `build/` folder). Recognized filenames
   (`bootloader.bin`, `partition-table.bin`, `partitions.bin`,
@@ -111,8 +114,8 @@ On the **Firmware** tab for a device, you have four ways to add files:
 Each row has an **On** checkbox — unchecked rows are skipped when
 flashing (useful for temporarily excluding a file without deleting it).
 
-Addresses are edited in place in the table; entering something that isn't
-valid hex (e.g. `0x10000`) is rejected with a warning.
+Addresses are edited in place in the table and must be valid hex (e.g.
+`0x10000`); anything else is rejected with a warning.
 
 **Size and MD5 checksums** shown in this table are always recalculated
 fresh from the actual `.bin` file on disk — every time the project loads,
@@ -180,15 +183,15 @@ you explicitly confirm on the Provision dialog (see step 4 below).
    **Chip Type** on Device Settings first — provisioning is disabled while
    Chip Type is "Auto", since espefuse needs to know the exact target chip
    to select the correct eFuse layout.
-2. Under **Flash Encryption**, check **Enable flash encryption**, choose a
+2. Under **Flash Encryption**, check **Enable flash encryption for this device**, choose a
    **Mode** (*Development* keeps re-flashing plaintext images possible;
    *Release* locks that down permanently), and choose a **Key**: either
    *Generate a new key* (a fresh random AES key is created for you via
    `espsecure`) or *Use an existing key file* (browse to a key file you
    already have). On chips other than the original ESP32 you can also set
    the **eFuse Key Block** to burn into (defaults to `BLOCK_KEY0`).
-3. Under **Secure Boot**, check **Enable secure boot**, pick a **Version**
-   (1 or 2) and, for V2, a signing **Scheme** (RSA-3072 or one of the ECDSA
+3. Under **Secure Boot**, check **Enable secure boot for this device**, pick a **Version**
+   (1 or 2) and, for V2, a **Signing Scheme (V2 only)** (RSA-3072 or one of the ECDSA
    curves), and a **Key** the same way as above — generated or existing.
 4. Click **Validate Settings** to catch problems up front (missing key
    files, no chip selected, a key file that isn't the size esptool expects,
@@ -232,7 +235,7 @@ one pass:
    acknowledgement as the single-device dialog — covering the whole batch,
    not one popup per device.
 4. Eligible devices burn eFuses in parallel, up to the **Max Parallel
-   Provisions** limit (Settings → Provisioning, default 4); the rest queue
+   Provisions** limit (Settings → General → Provisioning, default 8); the rest queue
    and start automatically as running ones finish. Each row's status
    updates live, and the shared log below the table tags every line with
    the device it came from.
@@ -261,9 +264,31 @@ verbatim to the `espefuse` command line, for options this tab doesn't
 expose a dedicated control for (and is checked against the same
 injection allowlist mentioned above).
 
+Chip limits for provisioning:
+
+- **ESP32 Secure Boot V1** needs an existing 32-byte raw key file; a
+  generated signing key cannot be burned for V1.
+- **ESP32 Secure Boot V2** needs chip revision 3.0 or newer (`espefuse`
+  refuses older chips). Provisioning reads the revision before doing
+  anything else, and stops without burning any eFuse if the chip is older
+  than 3.0 or its revision cannot be read.
+- **ESP32-C2** does not support Secure Boot provisioning in this app.
+- **Flash encryption keys** are 32 bytes (XTS-AES-128) on every chip
+  except the original ESP32's own scheme; ESP32-S2, S3, P4, H4, S31 and E22
+  also accept a 64-byte XTS-AES-256 key.
+- **A 64-byte key fills two key blocks**: the one you choose and the next.
+  With the default flash encryption block `BLOCK_KEY0`, set the Secure Boot
+  block to `BLOCK_KEY2` or later. Validation blocks an overlapping choice.
+
+**Leave burned key readable/writable (NOT recommended -- disables
+espefuse's own key protection)** opts out of the protection espefuse
+normally applies to a freshly burned key (the app passes `--no-protect-key`
+on legacy-eFuse chips such as the original ESP32, or `--no-read-protect`
+on newer chips). Leave it unchecked for production units.
+
 ## 6. Read Flash / eFuse / Chip Info
 
-![Read Flash dialog validation when no port is selected](images/read-no-port-validation.png)
+![Notice shown when Read Flash is started on a device with no port selected](images/read-no-port-validation.png)
 
 Available any time from **Tools → Read Flash / eFuse / Chip Info...** (asks
 which device if more than one is configured) or by right-clicking a single
@@ -280,7 +305,8 @@ Pick an **Operation** from the dropdown and click **Run**:
 - **eFuse Summary** — `espefuse summary`, a full table of every eFuse's
   current value.
 - **Security Info** — `esptool get-security-info`, a focused report of the
-  chip's current flash-encryption/secure-boot state. Reading this (or the
+  chip's current flash-encryption/secure-boot state. The original ESP32 does
+  not support it; use eFuse Summary there. Reading this (or the
   eFuse Summary) also updates this app's own record of whether the device
   looked encrypted, which feeds the Security tab's pre-provision and
   pre-upload warnings described in §5.
@@ -320,16 +346,19 @@ and shows a report if it finds problems:
 - **Errors** (block the upload): duplicate ports, no port
   selected, missing firmware files, invalid or duplicate flash addresses,
   overlapping flash addresses (see below), invalid chip/flash-mode
-  selection, an invalid baud rate (zero, negative, or absurdly large —
-  caught here with a clear message instead of surfacing as a confusing
-  esptool failure), no enabled firmware.
+  selection, an invalid baud rate (zero, negative, absurdly large, or too
+  low for esptool to communicate reliably — caught here with a clear
+  message instead of surfacing as a confusing esptool failure), no enabled
+  firmware.
 - **Warnings** (you may proceed anyway): no firmware assigned to the
   conventional bootloader (`0x1000`) or partition-table (`0x8000`)
   addresses — this is expected if you're flashing a single merged image,
   and the warning is skipped automatically when an enabled entry's file
   size shows it already covers both addresses (e.g. a merged bin at
-  `0x0`); a `bootloader.bin` assigned to `0x1000` on an ESP32-S3 device
-  — see the ESP32-S3 note below.
+  `0x0`); a baud rate that isn't one of the standard presets (it may just
+  be a custom rate your adapter needs, but it's worth a second look if
+  the upload fails to connect); a file assigned to `0x1000` on a chip whose
+  bootloader offset is different — see the bootloader offset note below.
 
 **Overlapping addresses.** Two firmware entries can use two different,
 non-duplicate addresses and still collide once file size is taken into
@@ -339,19 +368,20 @@ esptool writes when you pass a single file at `0x0`) flashed *alongside*
 a separate `bootloader.bin` at `0x1000` and/or `partition-table.bin` at
 `0x8000`. The merged image is almost always well past 4 KB, so it
 overwrites those addresses before esptool even gets there. The validator
-now catches this before anything reaches hardware — if you see it,
+catches this before anything reaches hardware — if you see it,
 either disable the separate bootloader/partition-table rows and flash
 only the merged image at `0x0`, or don't enable the `0x0` merged image
 alongside them.
 
-**ESP32-S3 note.** ESP32-S3 boards have been observed to fail to boot
-(hang/reset loop) when `bootloader.bin` is flashed at the classic ESP32
-`0x1000` address — flashing it at `0x0` instead fixes it. **Auto-Detect
-Folder...** and `.zip` manifest import already default `bootloader.bin`
-to `0x0` whenever the device's chip is set to `esp32s3`; every other
-chip still gets `0x1000`. If a `bootloader.bin` row is still manually
-set (or imported) to `0x1000` on an ESP32-S3 device, the validation pass
-warns about it directly.
+**Bootloader offset note.** The address `bootloader.bin` must be flashed
+at depends on the chip: `0x1000` on the ESP32 and ESP32-S2, `0x0` on chips
+such as the ESP32-S3, C2, C3, C6 and H2, and `0x2000` on chips such as the
+ESP32-C5 and P4. With the wrong address a board can hang or reset-loop.
+**Auto-Detect Folder...**, `.zip` manifest import and **Assign Firmware Set
+to Devices** use the right one when the device's chip type is set (with
+`auto`, they use `0x1000`, so set the real chip type for other chips). If a
+row is still at `0x1000` on a chip that needs another offset (for example
+after changing the chip type), the validation pass warns you.
 
 Once underway, each device flashes independently and in parallel, up to
 the "Max Parallel Flashes" cap set in Settings → General (default 8);
@@ -363,11 +393,12 @@ Connecting → Erasing → Uploading → Verifying → Completed* (or
 elapsed/ETA/speed columns update live.
 
 If a device disconnects mid-upload and never responds again (the flash
-never completes, errors, or times out), the app now abandons that
-device's flash automatically after about 45 seconds of silence and marks
-it *Failed* with a "device appears to have disconnected" message — it no
-longer sits stuck on *Uploading* until you restart the app, and its
-Serial Monitor is no longer permanently blocked as "currently uploading."
+never completes, errors, or times out), the app abandons that
+device's flash automatically after about 45 seconds of silence (the
+default **Flash Stall Timeout**, adjustable in Settings) and marks it
+*Failed* with a "device appears to have disconnected" message, rather
+than leaving it stuck on *Uploading*; its Serial Monitor is unblocked
+again too, instead of staying blocked as "currently uploading."
 
 While a device's status is anywhere in *Preparing → Verifying* (i.e. an
 upload is actually running against it), that device's Device Settings
@@ -414,7 +445,7 @@ when you realize halfway through setup that every board should use
 
 One field, **Tags (Add)**, behaves differently from the rest: instead of
 overwriting each device's tags, it *adds* the tag you type to whatever
-tags each targeted device already has (no duplicates). See §21 "Device
+tags each targeted device already has (no duplicates). See §20 "Device
 Groups & Tags" below for what tags are for.
 
 After you confirm the Batch Edit dialog, a review step appears: a
@@ -469,16 +500,19 @@ to "proceed" with.
 ### 10b. Undo/redo
 
 **Edit → Undo** (`Ctrl+Z`) and **Edit → Redo** (`Ctrl+Shift+Z`) cover
-four operations: **Batch Edit**, removing multiple devices at once,
-**Assign Firmware Set to Devices** (§17), and importing devices from a
-CSV or firmware bundle (§17a). Each menu item's label names the specific
-operation it would undo/redo (e.g. "Undo Batch Edit: baud_rate"), so you
-can tell at a glance what Ctrl+Z is about to do before you press it.
+every action that changes a device: adding, removing (one or many) or
+duplicating devices, **Batch Edit**, **Assign Firmware Set to Devices**
+(§17), importing devices from a CSV or firmware bundle (§17a), and edits
+made directly in the Device Settings / Firmware / Security panels
+(renaming, adding or removing firmware rows, security settings, ...).
+Each menu item's label names the specific operation it would undo/redo
+(e.g. "Undo Batch Edit: baud_rate"), so you can tell at a glance what
+Ctrl+Z is about to do before you press it.
 
-Undo/redo is **not** available for single-device edits made directly in
-the Device Settings / Firmware / Security panels, or for adding/
-duplicating one device at a time — only the four bulk operations above,
-which is where an accidental change is hardest to manually reverse.
+In the per-device panels, each committed edit (a field you finish
+editing, a checkbox or drop-down change, adding or removing a firmware
+row) is its own undo step. Only changes to the device list are tracked —
+app settings and saving the project are not part of the undo history.
 
 Undo history is kept as a bounded stack of full device-list snapshots
 (not a record of individual field changes), and its depth is adjustable
@@ -493,11 +527,11 @@ wouldn't make sense.
 
 - **Apply** a previously saved profile to that device (overwrites its
   firmware list and flash settings).
-- **Save As New Profile...** to capture the selected device's current
+- **Save '<device name>' As New Profile...** to capture the selected device's current
   firmware list + settings under a name like "ESP32 RFID Reader", so it
   can be reused on other devices or in future projects.
-- **Delete** a profile you no longer need.
-- **Export...** to save any profile as a standalone, shareable JSON file
+- **Delete Selected** removes a profile you no longer need.
+- **Export Selected...** to save any profile as a standalone, shareable JSON file
   at a location you choose — hand it to another operator or check it
   into version control without having to manually copy it out of the
   app's internal profiles folder.
@@ -511,11 +545,16 @@ wouldn't make sense.
 - **File → Open Project...** (`Ctrl+O`) loads a `.emfm` file.
 - **File → Save Project** (`Ctrl+S`) / **Save Project As...**
   (`Ctrl+Shift+S`).
+- **File → Rename Project...** changes the project's display name (shown
+  in the window title) without having to use Save As; the project is
+  marked as having unsaved changes until you save.
 - **File → Recent Projects** lists your last 10 opened/saved projects.
   The same location is only ever listed once, even if it's referenced
   with different slash styles at different times (e.g.
   `C:/Users/you/bench.emfm` vs `C:\Users\you\bench.emfm` are treated as
   the same entry).
+  **Clear Recent Projects** at the bottom of the submenu empties the list
+  (after a confirmation); it never deletes any project file.
 
 ![Save Project As dialog](images/save-project-dialog.png)
 
@@ -580,7 +619,7 @@ just one tag/group at a time (e.g. "Line A"), and combines with whatever
 you've typed in the search box. The **sort dropdown** re-orders the table
 by Order Added, Name, or Tag — this only changes how the table is
 *displayed*; it never changes the actual saved device order (so "Upload
-All" and your project file are unaffected). See §21 for more on tags.
+All" and your project file are unaffected). See §20 for more on tags.
 
 ## 14. Flash history
 
@@ -627,11 +666,11 @@ weeks later.
 - Default baud rate and default flash mode for new devices.
 - **Default Device Profile** — optionally pick a saved Firmware Profile
   (see §11) to automatically apply to every newly-added device, instead
-  of the app's built-in defaults. Leave on **(none)** to keep the
-  previous behavior.
+  of the app's built-in defaults. Leave on **(none)** to keep using the
+  built-in defaults.
 - **Auto-Save** — Disabled, or every 1/2/5/10 (default)/15/30 minutes. A
   brand-new project that hasn't been saved to disk yet is protected in a
-  separate crash-recovery slot instead of a real save — see §22.
+  separate crash-recovery slot instead of a real save — see §21.
 - **Flash Stall Timeout** — how long (in seconds) a flash or read
   operation can go with no output before it's treated as an
   unresponsive/disconnected device and aborted (default 45s).
@@ -654,11 +693,11 @@ weeks later.
     operation can go with no output before it's treated as unresponsive
     and aborted (default 60s).
 
-**Sounds:** see §23 "Sounds & Notifications" below.
+**Sounds:** see §22 "Sounds & Notifications" below.
 
-**Advanced:** internals previously hardcoded, exposed for benches with
-unusual hardware or timing needs. Defaults match the app's previous
-built-in behavior, so leaving this tab untouched changes nothing.
+**Advanced:** internal timing and size limits, exposed for benches with
+unusual hardware or timing needs. The defaults suit a typical bench, so
+leaving this tab untouched is fine.
 - **Port Scan Interval** — how often the app polls the OS for available
   serial ports (default 2000 ms).
 - **Live Log Max Lines** — how many lines of live serial/console output
@@ -666,11 +705,12 @@ built-in behavior, so leaving this tab untouched changes nothing.
   10,000).
 - **Project Lock Stale After** — how old a project's `.lock` sidecar file
   must be (with no matching running process on the same machine) before
-  it's treated as abandoned and the project can be reopened.
-- **Undo History Depth** — how many Batch Edit / Assign Firmware Set /
-  bulk-remove / import steps `Edit → Undo` (§10b) can step back through
-  (default 25, range 1–200). Each step keeps a full copy of the device
-  list, so a very high value trades memory for a longer undo history.
+  it's treated as abandoned and the project can be reopened (default
+  24 hours, adjustable from 5 minutes to 30 days).
+- **Undo History Depth** — how many device-change steps `Edit → Undo`
+  (§10b) can step back through (default 25, range 1–200). Each step keeps
+  a full copy of the device list, so a very high value trades memory for
+  a longer undo history.
 
 **Diagnostics:**
 - **Enable structured JSON logging** — writes an additional
@@ -689,12 +729,19 @@ built-in behavior, so leaving this tab untouched changes nothing.
   `docs/PRIVACY.md` for exactly what is (and is not) recorded, and note
   that this build stores events locally only — nothing is transmitted
   over the network regardless of this setting.
+- **Show Local Telemetry Folder** — opens the folder that holds the local
+  events file, so you can see exactly what has been recorded.
 - **Clear Local Telemetry Data** — deletes any locally-recorded telemetry
-  events immediately.
+  events immediately. The events file, `telemetry_events.jsonl`, is in the
+  app's data folder (not the `logs` folder); **Show Local Telemetry
+  Folder** opens it.
 
 ## 16. Serial Monitor
 
-![Serial monitor port picker dialog](images/serial-monitor-port-dialog.png)
+![Serial Monitor port chooser](images/serial-monitor-port-dialog.png)
+
+*Tools → Open Serial Monitor... asks which port to open; with no serial ports
+connected, it shows a notice instead.*
 
 **Tools → Open Serial Monitor...** (or right-click a device row →
 **Open Serial Monitor**) opens a live, two-way view of a board's serial
@@ -723,7 +770,7 @@ manufacturing bench. It imports one firmware folder with the same
 auto-detect used on the Firmware tab, then asks explicitly whether to
 apply the resulting `.bin` + address list to **All Devices** or just
 your currently **Selected Devices** (that option only appears if you
-have a selection) — no more re-importing the same folder once per
+have a selection), so you don't re-import the same folder once per
 board. Every other feature works exactly as it does when importing
 firmware per-device: auto-detect, the pre-upload warning page, live
 per-device progress, history, everything.
@@ -777,7 +824,9 @@ Serial Monitor, and viewing logs all keep working — but disables anything
 that reconfigures what gets flashed: ports, chip/flash settings, the
 firmware list (including Merge Bins), the Security tab (flash encryption
 / secure boot settings and provisioning), **Batch Edit**, **Assign
-Firmware Set to Devices**, **Firmware Profiles**, and deleting devices.
+Firmware Set to Devices**, **Firmware Profiles**, importing devices from
+CSV or a firmware bundle, **Provision Devices (Batch)**, **Undo/Redo**,
+and deleting devices.
 This is meant for handing a bench to an operator who should run a job
 that's already configured for them, without being able to change it.
 Turning it off asks for the unlock key.
@@ -841,7 +890,7 @@ the Keyboard Shortcuts dialog: `Ctrl+Z` (**Edit → Undo**) and
 | `Ctrl+Shift+F` | Settings Lock |
 | `Ctrl+Q` | Exit |
 
-## 21. Device Groups & Tags
+## 20. Device Groups & Tags
 
 Assign free-text tags to any device on its **Device Settings** tab (e.g.
 `Line A`, `RFID Batch`) — comma-separated if a device belongs to more than
@@ -861,7 +910,7 @@ Duplicating a device (§3) copies its tags to the clone, since a duplicate
 is usually another unit on the same line/batch. Tags are saved with the
 project file like any other device setting.
 
-## 22. Auto-Save
+## 21. Auto-Save
 
 **Tools → Settings → General → Auto-Save** silently saves your current
 project on an interval you choose: Disabled, or every 1, 2, 5, 10
@@ -885,7 +934,7 @@ fires, so it's never a surprise. Manually saving (`Ctrl+S`) at any time
 resets nothing about the timer — it just runs on its own fixed interval
 in the background.
 
-## 23. Sounds & Notifications
+## 22. Sounds & Notifications
 
 **Tools → Settings → Sounds** lets you turn on short notification sounds
 for: a device's flash succeeding, a device's flash failing, a whole batch
@@ -901,7 +950,7 @@ something that cuts through workshop background noise better than a beep.
 **Test** plays whatever's currently in that field immediately, regardless
 of whether that event is enabled, so you can preview it before saving.
 
-## 24. Troubleshooting
+## 23. Troubleshooting
 
 - **"esptool could not be launched"** — make sure `pip install -r
   requirements.txt` succeeded and that `python -m esptool version` works
@@ -918,7 +967,7 @@ of whether that event is enabled, so you can preview it before saving.
   selected. This is reported directly in the device's status, Live
   Output, and history — not as an application error.
 - **"Close the Serial Monitor before uploading"** — this app's own
-  built-in Serial Monitor (§14) is connected to the same port you're
+  built-in Serial Monitor (§16) is connected to the same port you're
   trying to flash; esptool can't share a port with anything else.
   Disconnect or close that Serial Monitor window, then upload again.
 - **"Unsupported/invalid chip selection" or a startup warning about an
@@ -937,12 +986,10 @@ of whether that event is enabled, so you can preview it before saving.
   own bootloader/partition table) is enabled at `0x0` at the same time
   as separate `bootloader.bin`/`partition-table.bin` rows — disable one
   or the other, don't flash both.
-- **An ESP32-S3 board hangs/reset-loops after flashing instead of
-  booting** — check whether `bootloader.bin` is assigned to `0x1000`;
-  ESP32-S3 needs it at `0x0` instead (see the ESP32-S3 note in §7). New
-  auto-detected/imported bootloaders on an ESP32-S3 device already use
-  `0x0` by default, but a project migrated from an ESP32/ESP32-C3
-  firmware set, or one edited by hand, can still have the old address.
+- **A board hangs/reset-loops after flashing instead of booting** — check
+  that `bootloader.bin` is at your chip's offset (see the bootloader offset
+  note in §7). A project made for an original ESP32, or edited by hand, can
+  still have `0x1000`.
 - **A device's Settings panel is locked / grey / won't accept edits** —
   that device is currently flashing (status somewhere between
   *Preparing* and *Verifying*). Wait for it to finish or cancel it first;
@@ -966,8 +1013,8 @@ of whether that event is enabled, so you can preview it before saving.
   fixes this too).
 - **"Provision Device" button is greyed out** — either no Chip Type is
   selected (pick a specific chip, not "Auto", on Device Settings), or
-  neither Enable Flash Encryption nor Enable Secure Boot is checked on the
-  Security tab yet.
+  neither **Enable flash encryption for this device** nor **Enable secure
+  boot for this device** is checked on the Security tab yet.
 - **"Validate & Provision..." is disabled / shows 0 devices in the Batch
   Provision dialog** — same causes as above, applied per device: none of
   the selected (or, if nothing's selected, project) devices have Flash
@@ -979,8 +1026,8 @@ of whether that event is enabled, so you can preview it before saving.
   (e.g. a block already burned, or a purpose mismatch) and correct the
   Security tab settings before trying again. Remember eFuse burns that did
   complete before the failure are permanent even if a later step failed.
-- Logs are in the app's per-OS data folder — `Tools → Settings → Open
-  Logs Folder` opens it directly on any platform. If you need the path
+- Logs are in the app's per-OS data folder — `Tools → Settings → Diagnostics →
+  Open Logs Folder` opens it directly on any platform. If you need the path
   manually: `%APPDATA%\ESP32MultiFlashManager\logs\` on Windows,
   `~/Library/Application Support/ESP32MultiFlashManager/logs/` on macOS,
   or `~/.local/share/ESP32MultiFlashManager/logs/` on Linux.

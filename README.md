@@ -1,5 +1,5 @@
 # ESP32 Multi Flash Manager
-<!-- APP_VERSION: 1.1.0 -->
+<!-- APP_VERSION: 1.2.0 -->
 
 A production-grade, cross-platform desktop application for flashing
 firmware onto a bench of ESP32 devices in parallel — with a
@@ -56,7 +56,10 @@ implementation for correctness.
   from more than one place at once (e.g. a shared network drive) surfaces
   a warning instead of silently letting two edits clobber each other, and
   a project from an older release of this app is transparently brought up
-  to the current format the next time you save it.
+  to the current format the next time you save it. **File → Rename
+  Project...** changes the project's display name (shown in the window
+  title) without a Save As, and marks the project as having unsaved
+  changes until you save.
 - **Live serial port manager.** Ports are polled continuously; plugging or
   unplugging a board is reflected in the UI within ~2 seconds, on Windows
   COM ports as well as Linux/macOS `/dev/tty*` devices.
@@ -101,7 +104,7 @@ implementation for correctness.
   bin, remove the source bins, de-select them, or leave Firmware Settings
   untouched — with a configurable default (Settings) of "add the merged
   bin and de-select the source bins."
-- **Dynamic chip support.** The Chip Type list is no longer hardcoded — at
+- **Dynamic chip support.** The Chip Type list is not hardcoded — at
   startup the app asks the installed `esptool` itself which chips it
   supports, so new esptool releases add new chips automatically. If a
   project uses a chip your installed esptool no longer supports, you're
@@ -162,10 +165,11 @@ implementation for correctness.
     uploads, Serial Monitor, and viewing logs all keep working — but
     disables anything that reconfigures what gets flashed: ports,
     chip/flash settings, the firmware list (including Merge Bins), the
-    Security tab, Batch Edit, Assign Firmware Set, Firmware Profiles, and
+    Security tab, Batch Edit, Assign Firmware Set, Firmware Profiles,
+    CSV and firmware-bundle import, batch provisioning, Undo/Redo, and
     deleting devices. Meant for handing a bench to an operator who should
     run a pre-configured job, not change it.
-  - **Full Lock** — the original behaviour — freezes
+  - **Full Lock** freezes
     the *entire* window behind an opaque overlay; nothing is reachable
     until the key is re-entered. Refuses to lock while a Logs or Serial
     Monitor window is still open, and tells you which one(s) to close
@@ -236,7 +240,7 @@ implementation for correctness.
   file someone else built, before the ports it references even exist on
   this machine.
 - **Diff / preview before Batch Edit and Assign Firmware Set apply.**
-  Both now show a "N device(s) will change" before/after table — only
+  Both show a "N device(s) will change" before/after table — only
   the devices that would actually change, and what changes for each —
   with a final Apply/Cancel step.
 - **Undo/redo for device mutations** (`Edit → Undo`/`Redo`,
@@ -300,13 +304,13 @@ Chip Info...**:
 The app always validates before it acts — for example, refusing to read
 a device with no port selected instead of guessing:
 
-![Read Flash dialog validation when no port is selected](docs/images/read-no-port-validation.png)
+![Notice shown when Read Flash is started on a device with no port selected](docs/images/read-no-port-validation.png)
 
 Batch-editing settings across multiple selected devices at once:
 
 ![Batch edit dialog](docs/images/batch-edit-dialog.png)
 
-Assigning a saved firmware set to one or more devices in a single step:
+Assigning one firmware folder's images to many devices in a single step (after picking the folder, you choose which devices get it):
 
 ![Assign firmware set dialog](docs/images/assign-firmware-set-dialog.png)
 
@@ -314,9 +318,9 @@ The **Flash History** dock, keeping a record of past uploads:
 
 ![Flash history dock](docs/images/flash-history-dock.png)
 
-Picking a port for the built-in **Serial Monitor**:
+Opening the built-in **Serial Monitor** from the Tools menu asks which port to open (with no ports connected, a notice says so instead):
 
-![Serial monitor port picker dialog](docs/images/serial-monitor-port-dialog.png)
+![Serial Monitor port chooser](docs/images/serial-monitor-port-dialog.png)
 
 The **Lock Interface** submenu, which prevents accidental edits to
 devices, firmware, or settings while uploads are in progress:
@@ -327,11 +331,11 @@ App-wide preferences in **Settings**:
 
 ![Settings dialog](docs/images/settings-dialog.png)
 
-Keyboard shortcuts reference (`Help → Keyboard Shortcuts`):
+Keyboard shortcuts reference (`Tools → Keyboard Shortcuts...`):
 
 ![Keyboard shortcuts dialog](docs/images/keyboard-shortcuts-dialog.png)
 
-The **Help** menu, with quick access to the User Manual and About:
+The **Help** menu, with quick access to the User Manual, Export Diagnostics Bundle..., and About:
 
 ![Help menu open](docs/images/help-menu.png)
 
@@ -366,7 +370,7 @@ goes.
 | **Combining firmware images** | Dedicated Merge Bins dialog with pre-merge validation (missing files, invalid/duplicate/overlapping addresses) before `esptool merge-bin` runs | `CombineBin` button concatenates selected files; no address-overlap validation reported to the user |
 | **Read-back (chip/flash/eFuse)** | Chip Info, Flash ID, eFuse Summary, Security Info, and Read Flash Region, each with both a friendly **Summary** view and the complete raw **Log** | `chipInfoDump` tab covering Chip Info, Read Flash, and Read Efuse, added in tool version 3.9.8; output is raw text or a fixed-name file |
 | **Flash Encryption / Secure Boot** | Per-device **Security** tab; keys generated/imported through `espsecure`; burning is blocked behind an explicit acknowledgement + typed confirmation phrase | Configured by hand-editing `security.conf` INI files per chip; supports Secure Boot v1/v2 and customer-supplied keys |
-| **History / traceability** | Persistent flash history with CSV export (device, firmware, result, duration) | `CRC32 cal` button for factory-floor file/config verification; no persistent run history |
+| **History / traceability** | In-app flash history for the session with CSV export (device, firmware, result, duration, MAC address, QC status); `flash.log` keeps a persistent record | `CRC32 cal` button for factory-floor file/config verification; no persistent run history |
 | **Reusable configuration** | Named Firmware Profiles, device cloning/templates, and batch editing across selected devices | None — each session's `Factory` mode config is the only reusable state |
 | **Serial monitor** | Built-in, any number of concurrent port windows | Not included |
 | **Access control** | Two lock modes (Settings Lock / Full Lock) behind a salted PBKDF2-hashed key | `LockSettings` toggle in `Factory` mode — prevents accidental clicks, not an access-control mechanism |
@@ -456,42 +460,53 @@ app/
   ui/                 Qt widgets, dialogs, main window (View layer)
   models/              Plain-data models: DeviceConfig, FirmwareEntry,
                         ProjectModel, HistoryEntry (Model layer)
-  controllers/         DeviceController, FlashController, ProjectController
-                        mediate between models and views (Controller layer)
+  controllers/         DeviceController, FlashController, ProvisionController,
+                        ProjectController, plus the undo/redo stack, mediate
+                        between models and views (Controller layer)
   flash_engine/        esptool command builder/subprocess wrapper + the
                         pre-upload validation engine + security_manager.py
                         (espsecure/espefuse command builder for flash
                         encryption / secure boot / eFuse reads)
   project_manager/     .emfm save/load + recent-projects list
   device_manager/      Live serial port scanning (pyserial)
-  firmware_manager/    Firmware folder auto-detection + named profiles
+  firmware_manager/    Firmware folder auto-detection, named profiles, and
+                        Merge Bins validation/command building
   workers/             QThread workers: one FlashWorker per device for true
-                        parallel flashing, ProvisionWorker (eFuse burning)
-                        and ReadWorker (Read Flash/eFuse/Chip Info), plus
-                        PortWatcher for live port polling
+                        parallel flashing, ProvisionWorker (eFuse burning),
+                        ReadWorker (Read Flash/eFuse/Chip Info) and
+                        MergeWorker (Merge Bins), plus PortWatcher (a
+                        QTimer-based poller) for live port polling
   logging_setup/       Rotating log file configuration
   utilities/           Shared constants, helper functions, and the
                         cross-platform app-data / resource-path resolvers
 resources/
-  icons/                App icon (.ico + .svg) and toolbar SVG icon set
+  icons/                App icon (.ico + .icns + .svg), plus extra SVG icons
+                        (add, cancel, upload, ...) that the UI does not load
   themes/               Dark/light QSS stylesheets (also embedded in code)
 examples/               Example project + example firmware folder
 docs/                   User manual, developer docs, build instructions
+scripts/                Repository maintenance scripts (version-consistency
+                          check used by CI, screenshot generator)
 packaging/               Installer scripts (Windows/.exe, macOS/.dmg,
                           Linux/.AppImage) + .emfm file association
 tests/                  pytest suite mirroring app/'s layout (unit,
                           pytest-qt integration, hypothesis fuzz, and
                           headless UI tests -- see Continuous Integration
                           below)
-.github/workflows/      CI: cross-platform build + smoke test on every push,
-                          plus installer builds on tagged releases
+.github/workflows/      CI: pytest + Codecov coverage, version-consistency
+                          check, cross-platform build + smoke test on every
+                          push, plus installer builds on tagged releases
 ```
 
-This follows a strict **MVC discipline**: models never import Qt or
+This follows an **MVC layering**: models never import Qt or
 controllers; controllers never import concrete widgets, only emit Qt
-signals; views only talk to controllers, never to the flash engine or
-project I/O directly. See `docs/DEVELOPER_DOCUMENTATION.md` for details on
-extending the app (new chip support, new panels, a plugin system, etc.).
+signals; views go through controllers for everything stateful (flashing,
+provisioning, project save/load) and only call stateless helpers directly
+(validators, firmware auto-detection, profile and merge-bin helpers, port
+scanning, the recent-projects list) — they never launch `esptool`,
+`espsecure` or `espefuse` themselves. See `docs/DEVELOPER_DOCUMENTATION.md` for details on
+extending the app (new chip support, new panels, and where a future
+plugin system would attach).
 
 ## Requirements
 
@@ -513,8 +528,8 @@ extending the app (new chip support, new panels, a plugin system, etc.).
 
 ## Continuous Integration
 
-Every push and pull request to `main` is built and smoke-tested on all
-three target platforms by
+Every push and pull request to `main` (other than docs-only changes) is
+built and smoke-tested on all three target platforms by
 [`.github/workflows/build.yml`](.github/workflows/build.yml)
 (`windows-latest`, `macos-latest`, `ubuntu-latest`), producing a
 downloadable PyInstaller build artifact for each OS. The full test suite
@@ -539,17 +554,18 @@ QT_QPA_PLATFORM=offscreen pytest
 layout: plain unit tests for the Qt-free modules (`models/`,
 `flash_engine/`, `firmware_manager/`, `utilities/`, `project_manager/`,
 including hypothesis-based fuzz tests for `.emfm` project-file
-parsing), `pytest-qt` integration tests for the controllers, a
-mocked-serial end-to-end test that drives the real flashing pipeline
-against a fake `esptool` subprocess, and headless UI tests (Interface
-Lock, the busy-device guard on Batch Edit/Assign Firmware Set/Firmware
-Profiles, and smoke tests) run under `QT_QPA_PLATFORM=offscreen` — no
-real display or ESP32 hardware required.
+parsing), `pytest-qt` integration tests for the controllers and
+workers, a mocked-serial end-to-end test that drives the real flashing
+pipeline against a fake `esptool` subprocess, and headless UI tests (the
+main window and its handlers, dialogs and panels, Interface Lock, the
+busy-device guard on Batch Edit/Assign Firmware Set/Firmware Profiles,
+telemetry wiring, and smoke tests) run under `QT_QPA_PLATFORM=offscreen`
+— no real display or ESP32 hardware required.
 
 ## Contributing
 
 Contributions are welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) for
-the development setup, this codebase's conventions (strict MVC,
+the development setup, this codebase's conventions (MVC layering,
 out-of-process `esptool`/`espefuse`/`espsecure`, irreversibility
 safeguards, etc.), and how to submit a pull request. Please also read the
 [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) before participating.

@@ -5,7 +5,7 @@ Key responsibilities:
   - Force Qt into headless (offscreen) mode before anything imports
     PySide6, so the entire suite runs on CI / any machine with no display.
   - Isolate every test's "app data directory" (settings.json, firmware
-    profiles, history, ...) to a fresh temporary folder instead of the
+    profiles, the crash-recovery slot, ...) to a fresh temporary folder instead of the
     real per-user location, so tests never read/write a developer's or
     CI runner's actual ESP32MultiFlashManager app-data folder and never
     leak state between tests.

@@ -10,9 +10,8 @@ irreversible operation -- getting past this dialog requires both:
   2. Typing the exact confirmation phrase (PROVISION_CONFIRM_PHRASE) into
      a text field.
 
-This is the risk surfaced "prominently in the UI, not just the
-documentation" -- the actual requirement this dialog exists to satisfy.
-Only after this dialog returns Accepted does the caller wire the
+This surfaces the risk prominently in the UI, not just in the
+documentation. Only after this dialog returns Accepted does the caller wire the
 `--do-not-confirm` flag into the espefuse commands it runs (that flag
 skips espefuse's own interactive terminal prompt, which would otherwise
 hang forever against this app's piped subprocess -- it is not a
@@ -35,10 +34,12 @@ from app.utilities.constants import PROVISION_CONFIRM_PHRASE
 
 
 class ProvisionConfirmDialog(QDialog):
-    """Returns True from confirm_burn(...) only if the user both checked
-    the acknowledgement box AND typed the exact confirmation phrase (and,
+    """Confirmation gate shown before any irreversible eFuse burn. Its OK
+    button stays disabled until the user has both checked the
+    acknowledgement box AND typed the exact confirmation phrase (and,
     when `show_backup_reminder` is set, also checked the key-backup
-    acknowledgement)."""
+    acknowledgement). Callers normally use `confirm_irreversible_burn()`,
+    which returns True only if the dialog was accepted."""
 
     def __init__(self, summary_lines: list[str], parent=None, *, show_backup_reminder: bool = False) -> None:
         super().__init__(parent)

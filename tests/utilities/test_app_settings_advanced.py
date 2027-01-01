@@ -1,10 +1,10 @@
 """
-Tests for the settings getters added to app/utilities/app_settings.py as
-part of the Testing/Observability/UX upgrade: get_port_scan_interval_ms(),
-get_live_log_max_lines(), get_project_lock_stale_seconds(),
-get_json_logging_enabled(), get_telemetry_enabled(), and
-get_default_device_profile_name(). Mirrors the shape of the existing
-provisioning-settings tests (test_app_settings_provisioning.py).
+Tests for these settings getters in app/utilities/app_settings.py:
+get_port_scan_interval_ms(), get_live_log_max_lines(),
+get_project_lock_stale_seconds(), get_json_logging_enabled(),
+get_telemetry_enabled(), and get_default_device_profile_name(). Mirrors
+the shape of the provisioning-settings tests
+(test_app_settings_provisioning.py).
 """
 
 from __future__ import annotations

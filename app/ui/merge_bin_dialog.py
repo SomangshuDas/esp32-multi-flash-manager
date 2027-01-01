@@ -145,11 +145,11 @@ class MergeBinDialog(QDialog):
         button_row.addStretch(1)
         outer_layout.addLayout(button_row)
 
-        # Reliability: merging used to run synchronously on the GUI thread
-        # (subprocess.run with no cancel button, no progress beyond a
-        # busy-cursor convention), freezing the whole app for up to
-        # MERGE_TIMEOUT_SECONDS on a large/slow merge. MergeWorker now runs
-        # it on a background QThread; this indeterminate bar plus the
+        # Reliability: merging runs on a background QThread (MergeWorker)
+        # rather than synchronously on the GUI thread, which would freeze
+        # the whole app for up to MERGE_TIMEOUT_SECONDS on a large/slow
+        # merge (a plain subprocess.run has no cancel button and no
+        # progress beyond a busy cursor). This indeterminate bar plus the
         # Cancel button above are the only UI-visible sign of that.
         self.merge_progress = QProgressBar()
         self.merge_progress.setRange(0, 0)  # indeterminate -- esptool merge-bin reports no % complete

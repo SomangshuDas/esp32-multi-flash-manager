@@ -103,11 +103,10 @@ class TestProjectModelSerialization:
 
 class TestSchemaVersionCheckAndMigration:
     """
-    Previously schema_version was written on every save but never read,
-    checked, or migrated on load -- pure write-only metadata. These tests
-    exercise the two real behaviors added: a forward-compatibility
-    warning for files newer than this build, and the migration registry
-    mechanism itself.
+    schema_version is not just write-only metadata: it is checked and
+    migrated on load. These tests exercise the two real behaviors: a
+    forward-compatibility warning for files newer than this build, and the
+    migration registry mechanism itself.
     """
 
     def test_older_schema_version_produces_no_warning(self):

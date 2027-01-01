@@ -112,6 +112,7 @@ from app.utilities.helpers import resource_path, safe_filename
 from app.utilities.key_hashing import hash_lock_key, is_legacy_hash_format, verify_lock_key
 from app.utilities.shortcuts import get_shortcuts, save_shortcuts
 from app.utilities.sound_player import play_event_sound
+from app.utilities.telemetry import TelemetryEvent, record_event
 from app.utilities.update_checker import check_for_update
 from app.workers.port_watcher import PortWatcher
 
@@ -543,8 +544,8 @@ class MainWindow(QMainWindow):
     def _on_validate_bench_dry_run(self) -> None:
         """Run the same pre-upload checks Upload would run, against the
         WHOLE current device list, without requiring any device to
-        actually be connected -- see ROADMAP.md's "Dry-run / pre-flight
-        simulation mode" entry. Useful for validating a bench
+        actually be connected -- see CHANGELOG.md's [0.15.0] entry
+        ("Dry-run / pre-flight simulation mode"). Useful for validating a bench
         configuration (or reviewing a project file someone else built)
         before hardware is even on the desk."""
         devices = self.device_controller.devices()
@@ -708,7 +709,7 @@ class MainWindow(QMainWindow):
         that's mid-upload would either be silently overwritten once the
         upload finishes or corrupt what's currently being flashed. Saving
         the project itself is unaffected by this and stays allowed at all
-        times, per the "(Saving Allowed)" carve-out for this restriction.
+        times.
         """
         safe_ids: list[str] = []
         busy_names: list[str] = []
@@ -903,8 +904,8 @@ class MainWindow(QMainWindow):
         """
         Check `key` against the stored Interface Lock hash, and -- if it
         matches AND the stored hash is still in the old unsalted
-        single-round SHA-256 format from before this fix -- silently
-        re-hash and re-store it in the new salted/stretched format (see
+        single-round SHA-256 format used by older releases -- silently
+        re-hash and re-store it in the salted/stretched format (see
         app.utilities.key_hashing) so a key set on an older release gets
         upgraded the next time it's successfully used, without ever
         forcing the user to re-enter/reset it.
@@ -943,8 +944,9 @@ class MainWindow(QMainWindow):
         usable (uploads, Serial Monitor, viewing logs still work) -- only
         the controls that change WHAT gets flashed and WHERE are disabled:
         ports, chip/flash settings, the firmware list (including Merge
-        Bins), Batch Edit, Assign Firmware Set, Firmware Profiles, and
-        deleting devices. See _set_factory_mode_locked for the actual
+        Bins), the Security tab, Batch Edit, Assign Firmware Set, Firmware
+        Profiles, CSV and firmware-bundle import, batch provisioning,
+        Undo/Redo, and deleting devices. See _set_factory_mode_locked for the actual
         widget-level enforcement.
         """
         if checked:
@@ -1174,6 +1176,7 @@ class MainWindow(QMainWindow):
         self.overall_progress.setValue(100)
         self.status_label.setText(f"Batch finished: {succeeded} succeeded, {failed} failed.")
         play_event_sound(SOUND_EVENT_BATCH_COMPLETE)
+        record_event(TelemetryEvent.FLASH_BATCH_FINISHED, {"succeeded": succeeded, "failed": failed})
         self._refresh_dashboard()
 
     def _on_view_log(self, device_id: str) -> None:
@@ -1247,7 +1250,8 @@ class MainWindow(QMainWindow):
         if self.project_controller.current_file_path is None:
             self._on_save_project_as()
             return
-        self.project_controller.save_project()
+        if self.project_controller.save_project():
+            self._record_project_saved()
 
     def _on_save_project_as(self) -> None:
         project = self.project_controller.project
@@ -1268,7 +1272,16 @@ class MainWindow(QMainWindow):
         )
         project.project_name = name.strip() if ok and name.strip() else suggested_name
 
-        self.project_controller.save_project(file_path)
+        if self.project_controller.save_project(file_path):
+            self._record_project_saved()
+
+    def _record_project_saved(self) -> None:
+        """Telemetry for a user-initiated save only (autosave is deliberately
+        not counted -- it would drown out the signal)."""
+        record_event(
+            TelemetryEvent.PROJECT_SAVED,
+            {"device_count": len(self.project_controller.project.devices)},
+        )
 
     def _on_rename_project(self) -> None:
         project = self.project_controller.project
@@ -1565,17 +1578,16 @@ class MainWindow(QMainWindow):
         Silently protect the current project's unsaved changes.
 
         A project that has already been saved at least once
-        (current_file_path is set) is re-saved in place, same as before.
-        A brand-new project that has never been saved is now ALSO
-        protected -- routed to a separate crash-recovery slot (see
-        ProjectController.autosave / project_io.save_autosave_recovery)
-        instead of being silently skipped. Previously a crash or power
-        loss before the user's first manual Save lost the entire session
-        with nothing to recover, since there was no destination to
-        autosave to and this handler just returned early. The recovery
-        slot is never the project's real save location and is never
-        offered as a substitute for actually choosing where to save --
-        it exists purely so there is *something* to recover from a crash.
+        (current_file_path is set) is re-saved in place. A brand-new
+        project that has never been saved is protected too -- routed to a
+        separate crash-recovery slot (see ProjectController.autosave /
+        project_io.save_autosave_recovery) instead of being skipped, since
+        a crash or power loss before the user's first manual Save would
+        otherwise lose the entire session with nothing to recover (there
+        is no destination file to autosave to). The recovery slot is never
+        the project's real save location and is never offered as a
+        substitute for actually choosing where to save -- it exists purely
+        so there is *something* to recover from a crash.
         """
         if not self.project_controller.dirty:
             return
@@ -1738,10 +1750,9 @@ class MainWindow(QMainWindow):
         """
         If a previous session left something in the crash-recovery
         autosave slot (see ProjectController.autosave), ask whether to
-        recover it. This is the other half of the fix for a brand-new,
-        never-saved project having no crash protection at all: the
-        recovery slot existing is only useful if something actually
-        offers to load it back.
+        recover it. This is the other half of crash protection for a
+        brand-new, never-saved project: the recovery slot existing is only
+        useful if something actually offers to load it back.
         """
         if not self.project_controller.has_recoverable_autosave():
             return

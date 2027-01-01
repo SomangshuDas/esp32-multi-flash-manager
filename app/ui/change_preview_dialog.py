@@ -3,8 +3,8 @@ change_preview_dialog.py
 ==========================
 Reusable "N device(s) will change" confirmation step shown between a
 batch-mutation dialog's OK and the actual mutation, for both Batch Edit
-and Assign Firmware Set to Devices (see ROADMAP.md's "Diff / preview step
-for Batch Edit and Assign Firmware Set" entry). Modeled on
+and Assign Firmware Set to Devices (see CHANGELOG.md's [0.15.0] entry,
+"Diff / preview step for Batch Edit and Assign Firmware Set"). Modeled on
 BatchProvisionDialog's confirmation-gate pattern
 (app/ui/provision_confirm_dialog.py's confirm_irreversible_burn), but
 review-only: a read-only before/after table plus Apply/Cancel, with no

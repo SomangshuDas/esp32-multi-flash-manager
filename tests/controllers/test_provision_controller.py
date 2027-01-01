@@ -58,9 +58,9 @@ class TestFailedDeviceIds:
 
 class TestParallelProvisionCap:
     """
-    Batch-provisioning gap fix: before ProvisionController existed,
-    provisioning only ever ran one device at a time (one ProvisionDialog
-    per device). These are fast, worker-free unit tests of the queue
+    Batch provisioning: ProvisionController runs many devices at once
+    (the single-device ProvisionDialog drives exactly one). These are
+    fast, worker-free unit tests of the queue
     bookkeeping itself, mirroring FlashController's TestParallelFlashCap.
     """
 

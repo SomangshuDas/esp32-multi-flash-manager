@@ -21,10 +21,9 @@ class TestIsNewer:
         assert update_checker.is_newer("v0.12.0", "0.11.0") is True
 
     def test_prerelease_is_not_newer_than_its_own_plain_release(self):
-        # This is the exact bug being fixed: naive digit extraction parsed
-        # "1.2.3-rc1" as (1, 2, 3, 1), which sorted as *newer* than the
-        # plain "1.2.3" release. A pre-release must never outrank its own
-        # release.
+        # Naive digit extraction would parse "1.2.3-rc1" as (1, 2, 3, 1),
+        # which sorts as *newer* than the plain "1.2.3" release. A
+        # pre-release must never outrank its own release.
         assert update_checker.is_newer("1.2.3-rc1", "1.2.3") is False
 
     def test_plain_release_is_newer_than_its_own_prerelease(self):

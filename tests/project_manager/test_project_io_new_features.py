@@ -1,11 +1,10 @@
 """
-Unit tests for the new behavior added to app/project_manager/project_io.py:
-- firmware path relativization/absolutization (§12.10)
-- advisory project locking (§12.9)
-- crash-recovery autosave slot (§12.8)
-- atomic writes are already covered by test_project_io.py's existing
-  "unwritable location" case plus the fuzz suite -- these tests focus on
-  the NEW behaviors only.
+Unit tests for these behaviors of app/project_manager/project_io.py:
+- firmware path relativization/absolutization
+- advisory project locking
+- crash-recovery autosave slot
+- atomic writes are covered by test_project_io.py's "unwritable location"
+  case plus the fuzz suite -- these tests focus on the behaviors above.
 """
 
 from __future__ import annotations
@@ -68,9 +67,9 @@ class TestFirmwarePathRelativization:
 
     def test_project_survives_being_moved_with_its_firmware(self, tmp_path):
         """
-        The actual bug being fixed: previously an absolute path baked in
-        at save time only ever resolved on the exact machine/directory
-        layout it was saved from. Moving the whole folder (project +
+        An absolute path baked in at save time would only ever resolve on
+        the exact machine/directory layout it was saved from, so firmware
+        paths are stored relative to the project. Moving the whole folder (project +
         firmware together, preserving their relative layout) must still
         resolve correctly afterwards.
         """
@@ -93,7 +92,7 @@ class TestFirmwarePathRelativization:
         assert not restored_entry.missing
 
     def test_legacy_absolute_path_file_still_loads(self, tmp_path):
-        """A project saved by a pre-fix release has an absolute path
+        """A project saved by an older release has an absolute path
         baked in -- must still load correctly (not be force-relativized
         or broken on read)."""
         firmware_path = tmp_path / "app.bin"

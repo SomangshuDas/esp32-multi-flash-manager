@@ -13,9 +13,9 @@ customizable action's keyboard shortcut can be remapped from Tools →
 Keyboard Shortcuts... for anyone who finds the defaults hard to reach or
 memorize.
 
-We have not yet performed a dedicated screen-reader audit. As of this
-release, the newly-added Settings controls (Advanced, Diagnostics, and
-Privacy tabs — see `CHANGELOG.md`) have explicit `setAccessibleName()`
+We have not yet performed a dedicated screen-reader audit. The Settings
+controls on the Advanced, Diagnostics and Privacy tabs (plus Default
+Device Profile on the General tab) have explicit `setAccessibleName()`
 calls beyond what Qt infers automatically from widget text, since a
 `QFormLayout` label is not always reliably associated with its field by
 every screen reader. The rest of the application's widgets rely on Qt's
@@ -28,19 +28,20 @@ WCAG 2.1 AA) we haven't verified.
 
 ## Known gaps
 
-- **Icon-only controls.** A handful of toolbar/table actions are
-  icon-only with a tooltip but no explicit accessible name set, so a
-  screen reader may announce them only by their Qt object name (or not
-  at all) rather than by their visible tooltip text.
+- **Text-labelled controls only.** Toolbar and table actions are
+  labelled with text (the app icon is the only icon the UI loads), so
+  there are no icon-only controls to name. Any icon-only control added
+  later would need an explicit accessible name.
 - **Status badges and color coding.** Device status (Waiting, Queued,
   Uploading, Failed, etc.) is communicated partly through background
   color (see `STATUS_COLORS` in `app/utilities/constants.py`) alongside
   its text label. The text label is always present, but the color
   coding itself has not been verified against color-blindness-safe
   palettes.
-- **Custom-painted widgets.** A few widgets (e.g. progress indicators,
-  the interface-lock overlay) are custom-painted rather than built from
-  a single standard Qt widget, and their accessible names/roles have
+- **Composite and styled widgets.** A few widgets (e.g. the per-device
+  progress bars embedded in the device table, and the interface-lock
+  overlay, a styled widget with a card and an unlock field) are
+  composed or styled by the app, and their accessible names/roles have
   not been individually audited.
 - **No automated accessibility testing.** The test suite does not
   currently include any screen-reader or accessibility-tree assertions,

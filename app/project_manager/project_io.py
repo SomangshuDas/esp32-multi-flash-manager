@@ -56,11 +56,12 @@ def _atomic_write_json(path: Path, data: dict, *, create_parents: bool = False) 
     in the same directory, flush + fsync it, then os.replace() it over
     the real path (atomic on both POSIX and Windows).
 
-    Previously save_project() wrote directly to the target path with a
-    plain ``path.open("w")`` -- a crash, power loss, or the process being
-    killed partway through that write left a truncated/corrupt .emfm
-    file, discovered only the next time someone tried to open it (with
-    no backup, since the truncated file *is* what got left on disk).
+    Writing directly to the target path with a plain ``path.open("w")``
+    would let a crash, power loss, or the process being killed partway
+    through that write leave a truncated/corrupt .emfm file, discovered
+    only the next time someone tried to open it (with no backup, since the
+    truncated file *is* what would be left on disk). The temp-file +
+    replace approach avoids that.
 
     `create_parents` is off by default for a user-chosen save location
     (a real Save/Save As dialog only ever offers an existing directory,
@@ -98,7 +99,7 @@ def _atomic_write_json(path: Path, data: dict, *, create_parents: bool = False) 
 # resolves correctly on the machine (and exact directory layout) it was
 # saved from -- moving/renaming the project folder, or handing the
 # project to a coworker whose checkout lives at a different absolute
-# location, silently broke every firmware reference even though the
+# location, would silently break every firmware reference even though the
 # project file and its firmware were moved/copied together and their
 # *relative* layout to each other never changed.
 #
@@ -194,7 +195,7 @@ def _absolutize_firmware_paths(data: dict, base_dir: Path) -> dict:
                 continue
             candidate = Path(file_path)
             if candidate.is_absolute():
-                continue  # legacy file saved before this fix -- use as-is
+                continue  # absolute path (e.g. from an older file) -- use as-is
             entry["file_path"] = str((base_dir / candidate).resolve())
     return data
 
@@ -210,7 +211,7 @@ def save_project(project: ProjectModel, file_path: str) -> None:
     older file's original schema_version string (see its own docstring
     and tests/models/test_project_model.py) so that value is only ever
     a record of what last wrote the file on disk -- without this, a
-    project opened from an old 1.0.0-era file kept reporting itself as
+    project opened from an old 1.0.0-era file would keep reporting itself as
     schema_version "1.0.0" forever, on every subsequent save, even
     though this build had already migrated its in-memory structure to
     the current schema on load. Every real save is this build actually
@@ -329,7 +330,7 @@ def clear_recent_projects() -> None:
 # --------------------------------------------------------------------------
 # Advisory cross-process/cross-machine locking for .emfm project files.
 #
-# This is deliberately a *sidecar* lock file (project.emfm.lock next to
+# This is deliberately a *sidecar* lock file (.project.emfm.lock next to
 # project.emfm), not a real OS-level file lock (flock()/LockFileEx) --
 # those are unreliable or entirely unsupported on common network
 # filesystems (SMB/NFS), which is exactly the scenario this guards
@@ -337,7 +338,7 @@ def clear_recent_projects() -> None:
 # stop a second process from ignoring it, but it does turn the common
 # "my coworker already has this open" case into a clear warning instead
 # of two independent, silent edits that clobber whichever save happens
-# to land last -- which was previously not detected at all.
+# to land last.
 # --------------------------------------------------------------------------
 @dataclass
 class ProjectLockInfo:
@@ -350,9 +351,9 @@ class ProjectLockInfo:
 def _lock_path_for(file_path: str) -> Path:
     # Dot-prefix the sidecar's own filename (not just append a suffix to
     # the full path) so it reads as a hidden dotfile on Linux/macOS --
-    # e.g. "project.emfm" -> ".project.emfm.lock" next to it, not the
-    # previous "project.emfm.lock", which had no leading dot at all and
-    # was exactly as visible as the project file itself in every file
+    # e.g. "project.emfm" -> ".project.emfm.lock" next to it, not a plain
+    # "project.emfm.lock", which would have no leading dot at all and be
+    # exactly as visible as the project file itself in every file
     # browser. mark_file_hidden() (see acquire_project_lock) additionally
     # sets the real Windows hidden attribute, since Explorer doesn't
     # treat a leading dot as meaningful.
@@ -489,8 +490,12 @@ def load_autosave_recovery() -> ProjectModel | None:
     try:
         with path.open("r", encoding="utf-8") as handle:
             raw = json.load(handle)
-        if isinstance(raw, dict):
-            raw = _absolutize_firmware_paths(raw, path.parent)
+        if not isinstance(raw, dict):
+            # Valid JSON but not a project object (e.g. a truncated/
+            # hand-edited slot containing `[]`) -- treated exactly like
+            # any other unreadable slot rather than crashing recovery.
+            raise ValueError("autosave recovery slot does not contain a project object")
+        raw = _absolutize_firmware_paths(raw, path.parent)
         project = ProjectModel.from_dict(raw)
         for device in project.devices:
             for entry in device.firmware:

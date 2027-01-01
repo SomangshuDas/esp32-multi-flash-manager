@@ -1,5 +1,5 @@
 """
-Unit tests for the custom-args validation guard added to
+Unit tests for the custom-args validation guard in
 app/flash_engine/esptool_wrapper.py's FlashCommandBuilder, and for
 parse_progress_line()'s handling of every "Writing at..." line format
 esptool/esp-pylib are known to emit.
@@ -54,13 +54,14 @@ class TestCustomFlashArgsGuard:
 class TestParseProgressLineWritingAt:
     """
     Regression coverage for every "Writing at..." format esptool/esp-pylib
-    are known to emit. Before this fix, _RE_WRITING_AT_CURRENT required a
-    literal "[...]" around the progress bar, which esp-pylib 1.1.5 (bundled
-    with esptool 5.4+) never prints -- its bar is unbracketed block-glyph
-    characters padded with spaces. Every "Writing at..." line from such an
-    install fell through to kind="raw", so the UI never left the
-    "Connecting"/"Preparing" stage and the progress bar never moved, even
-    though esptool itself was actively (and successfully) writing.
+    are known to emit. _RE_WRITING_AT_CURRENT must not require a literal
+    "[...]" around the progress bar, which esp-pylib 1.1.5 (bundled with
+    esptool 5.4+) never prints -- its bar is unbracketed block-glyph
+    characters padded with spaces. Otherwise every "Writing at..." line
+    from such an install would fall through to kind="raw", so the UI would
+    never leave the "Connecting"/"Preparing" stage and the progress bar
+    would never move, even though esptool itself was actively (and
+    successfully) writing.
     """
 
     def test_legacy_format(self):
@@ -82,7 +83,7 @@ class TestParseProgressLineWritingAt:
         # esptool 5.4+ via esp-pylib's EspLog.progress_bar(): no brackets
         # around the bar, block-character glyphs padded with spaces, one
         # full line per update when stdout is piped (not a TTY) -- this is
-        # the format that previously fell through to "raw" and left the
+        # the format that would fall through to "raw" and leave the
         # status badge stuck before the upload ever appeared to start.
         line = (
             "Writing at 0x00001000 "

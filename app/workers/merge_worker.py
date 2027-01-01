@@ -1,20 +1,20 @@
 """
 merge_worker.py
 ================
-Reliability fix: bin_merge.run_merge() used to run `esptool merge-bin`
-synchronously via `subprocess.run` directly on the GUI thread, with no
+Reliability: running `esptool merge-bin` synchronously via `subprocess.run`
+directly on the GUI thread (as bin_merge.run_merge() does) would give no
 cancel button and no progress feedback beyond a busy-cursor convention --
-a large or slow merge froze the whole application for up to its
+a large or slow merge would freeze the whole application for up to its
 MERGE_TIMEOUT_SECONDS (180s) timeout.
 
-MergeWorker moves that same esptool invocation onto a QThread, reusing
+MergeWorker runs that same esptool invocation on a QThread, reusing
 FlashProcess (app/flash_engine/esptool_wrapper.py) -- the same
 Popen-plus-background-reader-thread wrapper FlashWorker already uses for
 parallel device flashing -- so output streams line-by-line, a Cancel
 button can actually stop the subprocess, and the GUI stays responsive.
 
-bin_merge.run_merge() itself is left untouched (still synchronous) for any
-non-GUI caller and for its existing test suite (tests/firmware_manager/
+bin_merge.run_merge() itself stays synchronous for any non-GUI caller and
+for its own test suite (tests/firmware_manager/
 test_bin_merge.py); MergeWorker is the GUI-facing path, used exclusively
 by app/ui/merge_bin_dialog.py.
 """

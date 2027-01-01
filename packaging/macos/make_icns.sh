@@ -2,8 +2,13 @@
 # make_icns.sh
 # ============
 # Generates resources/icons/app_icon.icns from the master SVG, for the
-# macOS .app bundle icon. Run once per release, or whenever app_icon.svg
-# changes. Requires macOS (uses sips + iconutil, both built in).
+# macOS .app bundle icon. A pre-generated copy is committed to the repo, so
+# this only needs to run when app_icon.svg changes (or if the .icns is ever
+# missing; CI and build_dmg.sh both fall back to it). Requires macOS
+# (iconutil + sips, both built in). If `rsvg-convert` (brew install
+# librsvg) is available it is used to rasterize the SVG, because sips cannot
+# reliably read SVG on every macOS version; otherwise sips is tried directly.
+# Fails loudly if the .icns cannot be produced.
 
 set -euo pipefail
 
@@ -21,16 +26,26 @@ fi
 mkdir -p "$ICONSET_DIR"
 
 echo "==> Rasterizing $SVG_SOURCE at each required size"
+rasterize() {
+    local px="$1" out="$2"
+    if command -v rsvg-convert >/dev/null 2>&1; then
+        rsvg-convert -w "$px" -h "$px" "$SVG_SOURCE" -o "$out"
+    else
+        sips -z "$px" "$px" -s format png "$SVG_SOURCE" --out "$out" >/dev/null
+    fi
+}
 for size in 16 32 128 256 512; do
-    sips -z "$size" "$size" -s format png "$SVG_SOURCE" \
-        --out "$ICONSET_DIR/icon_${size}x${size}.png" >/dev/null
-    double=$((size * 2))
-    sips -z "$double" "$double" -s format png "$SVG_SOURCE" \
-        --out "$ICONSET_DIR/icon_${size}x${size}@2x.png" >/dev/null
+    rasterize "$size" "$ICONSET_DIR/icon_${size}x${size}.png"
+    rasterize "$((size * 2))" "$ICONSET_DIR/icon_${size}x${size}@2x.png"
 done
 
 echo "==> Building .icns"
 iconutil -c icns "$ICONSET_DIR" -o "$ICNS_OUTPUT"
 rm -rf "$(dirname "$ICONSET_DIR")"
+
+if [[ ! -s "$ICNS_OUTPUT" ]] || [[ "$(head -c 4 "$ICNS_OUTPUT")" != "icns" ]]; then
+    echo "Failed to produce a valid $ICNS_OUTPUT" >&2
+    exit 1
+fi
 
 echo "==> Wrote $ICNS_OUTPUT"

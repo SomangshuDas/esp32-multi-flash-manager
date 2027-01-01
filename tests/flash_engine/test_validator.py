@@ -233,30 +233,30 @@ class TestFirmwareValidation:
         assert any("Duplicate flash address" in m for m in _errors_for(report, "Device"))
 
 
-class TestEsp32S3BootloaderAddressWarning:
+class TestBootloaderAddressWarning:
     def test_warns_when_bootloader_at_0x1000_on_esp32s3(self):
         device = _device(chip_type="esp32s3", firmware=[_firmware("0x1000", size=0x1000)])
         report = validate_devices([device], connected_ports={"COM3"}, monitor_ports=set(), supported_chips=CHIPS)
         warnings = _warnings_for(report, "Device")
-        assert any("0x1000" in m and "ESP32-S3" in m for m in warnings)
+        assert any("0x1000" in m and "esp32s3" in m for m in warnings)
 
     def test_no_warning_when_bootloader_at_0x0_on_esp32s3(self):
         device = _device(chip_type="esp32s3", firmware=[_firmware("0x0", size=0x1000)])
         report = validate_devices([device], connected_ports={"COM3"}, monitor_ports=set(), supported_chips=CHIPS)
         warnings = _warnings_for(report, "Device")
-        assert not any("ESP32-S3" in m for m in warnings)
+        assert not any("bootloader offset" in m for m in warnings)
 
-    def test_no_warning_for_0x1000_on_non_s3_chip(self):
+    def test_no_warning_for_0x1000_on_esp32(self):
         device = _device(chip_type="esp32", firmware=[_firmware("0x1000", size=0x1000)])
         report = validate_devices([device], connected_ports={"COM3"}, monitor_ports=set(), supported_chips=CHIPS)
         warnings = _warnings_for(report, "Device")
-        assert not any("ESP32-S3" in m for m in warnings)
+        assert not any("bootloader offset" in m for m in warnings)
 
     def test_warns_regardless_of_address_padding(self):
         device = _device(chip_type="esp32s3", firmware=[_firmware("0x01000", size=0x1000)])
         report = validate_devices([device], connected_ports={"COM3"}, monitor_ports=set(), supported_chips=CHIPS)
         warnings = _warnings_for(report, "Device")
-        assert any("ESP32-S3" in m for m in warnings)
+        assert any("esp32s3" in m for m in warnings)
 
 
 class TestBaudRateValidation:
@@ -333,7 +333,7 @@ class TestFullyValidDevice:
 
 class TestDryRun:
     """Dry-run / pre-flight simulation mode (Tools -> Validate Bench (Dry
-    Run)...) -- see ROADMAP.md's corresponding entry. dry_run=True must
+    Run)...) -- see CHANGELOG.md's [0.15.0] entry. dry_run=True must
     skip only the live "is this port currently connected" check; every
     other check still runs exactly as it would for a real upload."""
 

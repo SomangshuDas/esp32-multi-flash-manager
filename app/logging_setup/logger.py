@@ -3,8 +3,7 @@ logger.py
 =========
 Centralized logging configuration.
 
-The application maintains FOUR separate rotating log files, as required by
-the spec:
+The application maintains FOUR separate rotating log files:
 
     application.log  - general lifecycle / UI events
     flash.log        - everything related to flashing operations

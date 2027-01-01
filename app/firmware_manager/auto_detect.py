@@ -14,7 +14,7 @@ from pathlib import Path
 
 from app.logging_setup.logger import get_logger
 from app.models.firmware_model import FirmwareEntry
-from app.utilities.constants import ESP32S3_BOOTLOADER_ADDRESS, ESP32S3_CHIP, KNOWN_FIRMWARE_ADDRESSES
+from app.utilities.constants import KNOWN_FIRMWARE_ADDRESSES
 
 logger = get_logger(__name__)
 
@@ -30,15 +30,35 @@ def resolve_bootloader_address(chip_type: str | None) -> str:
     """
     Return the correct default bootloader flash address for `chip_type`.
 
-    Every chip except ESP32-S3 uses the classic 0x1000 convention. ESP32-S3
-    boards have been observed to fail to boot (hang/reset loop) when the
-    bootloader is flashed at 0x1000 -- flashing it at 0x0 instead fixes it,
-    so that's what's offered by default whenever the chip is known to be an
-    ESP32-S3 at the point a bootloader.bin is added/auto-detected.
+    The offset differs by chip (0x1000 on the ESP32 and ESP32-S2, 0x0 on
+    e.g. the ESP32-S3/C3/C6/H2, 0x2000 on e.g. the ESP32-C5/P4), so it is
+    read from the installed esptool's own chip definitions rather than
+    kept in a list here. An unknown chip, "auto" or None gets the classic
+    0x1000 default from KNOWN_FIRMWARE_ADDRESSES.
     """
-    if chip_type and chip_type.strip().lower() == ESP32S3_CHIP:
-        return ESP32S3_BOOTLOADER_ADDRESS
-    return KNOWN_FIRMWARE_ADDRESSES[_BOOTLOADER_BIN_NAME]
+    chip = (chip_type or "").strip().lower()
+    try:
+        from esptool.targets import CHIP_DEFS  # type: ignore[import-not-found]
+
+        return hex(CHIP_DEFS[chip].BOOTLOADER_FLASH_OFFSET)
+    except (ImportError, KeyError, AttributeError):
+        return KNOWN_FIRMWARE_ADDRESSES[_BOOTLOADER_BIN_NAME]
+
+
+def apply_bootloader_address(entries: list[FirmwareEntry], chip_type: str | None) -> list[FirmwareEntry]:
+    """
+    Return independent copies of `entries` for a device with `chip_type`,
+    moving a `bootloader.bin` that still sits at the classic default
+    (0x1000) to that chip's own offset. Any other address was chosen
+    deliberately and is left alone.
+    """
+    default = KNOWN_FIRMWARE_ADDRESSES[_BOOTLOADER_BIN_NAME]
+    target = resolve_bootloader_address(chip_type)
+    copies = [entry.duplicate() for entry in entries]
+    for entry in copies:
+        if entry.file_name.lower() == _BOOTLOADER_BIN_NAME and entry.address.strip().lower() == default:
+            entry.address = target
+    return copies
 
 
 def scan_firmware_folder(folder_path: str, chip_type: str | None = None) -> list[FirmwareEntry]:
@@ -53,8 +73,9 @@ def scan_firmware_folder(folder_path: str, chip_type: str | None = None) -> list
     default address offered for a recognized `bootloader.bin`, nothing
     else. Pass None (the default) when no specific device/chip is known
     yet (e.g. Assign Firmware Set to Devices, which applies one imported
-    set across possibly-mixed-chip devices) and every chip keeps the
-    classic 0x1000 default.
+    set across possibly-mixed-chip devices and adjusts the bootloader
+    address per device with apply_bootloader_address()); the classic
+    0x1000 default is used until then.
     """
     folder = Path(folder_path)
     if not folder.is_dir():

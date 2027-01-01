@@ -1,6 +1,6 @@
 """
 Tests for app/project_manager/zip_manifest_import.py -- zip + manifest
-bulk-flashing import. See ROADMAP.md's corresponding entry and the
+bulk-flashing import. See CHANGELOG.md's [0.15.0] entry and the
 module's own docstring for the manifest CSV format.
 """
 
