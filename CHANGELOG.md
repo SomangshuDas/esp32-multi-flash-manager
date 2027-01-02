@@ -37,6 +37,8 @@ that constant.
 ### Internal
 - `scripts/generate_screenshots.py` also captures the Software Update
   window.
+- Added tests for the in-app updater, its install steps on each platform and
+  the `Delete` key.
 
 ## [1.2.0] - 2027-01-01
 

@@ -168,3 +168,12 @@ def test_null_assets_and_missing_html_url_are_tolerated(monkeypatch):
     monkeypatch.setattr(uc, "is_portable_build", lambda: False)
     info = uc.check_for_update()
     assert info.page_url == uc._RELEASES_PAGE_URL and info.asset_url is None
+
+
+def test_raise_errors_reports_a_failed_check(monkeypatch):
+    def boom(*a, **k):
+        raise URLError("offline")
+
+    monkeypatch.setattr(uc, "urlopen", boom)
+    with pytest.raises(uc.UpdateCheckError, match="offline"):
+        uc.check_for_update(raise_errors=True)
