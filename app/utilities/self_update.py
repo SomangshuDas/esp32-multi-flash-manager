@@ -68,7 +68,14 @@ def _mac_bundle() -> Path | None:
 
 
 def _writable(folder: Path) -> bool:
-    return os.access(folder, os.W_OK)
+    # os.access ignores folder permissions on Windows, so try creating a file.
+    probe = folder / f".update-probe-{os.getpid()}"
+    try:
+        os.close(os.open(probe, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+        probe.unlink()
+    except OSError:
+        return False
+    return True
 
 
 def plan_install(info: UpdateInfo) -> InstallPlan | None:

@@ -19,6 +19,8 @@ that constant.
 - **In-app updater.** A Software Update window shows the release notes, and
   **Update and Restart** downloads, verifies (SHA-256), installs and
   relaunches the app. Includes Remind Me Later and Skip This Version.
+  If the app can't write to its own folder, it opens the download page
+  instead.
 - Packaged builds check for updates on startup; turn this off under
   Settings → General.
 - The `Delete` key removes the selected firmware rows or devices.

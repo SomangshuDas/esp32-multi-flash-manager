@@ -91,6 +91,17 @@ def test_plan_on_linux(monkeypatch, tmp_path):
     assert su.plan_install(_info("app-linux")) is None
 
 
+def test_a_folder_that_refuses_new_files_is_not_updated_in_place(monkeypatch, tmp_path):
+    # Windows' Program Files: os.access says yes, creating a file says no.
+    _frozen(monkeypatch, "win32", tmp_path / "App.exe", portable=True)
+
+    def refuse(*args, **kwargs):
+        raise PermissionError("denied")
+
+    monkeypatch.setattr(su.os, "open", refuse)
+    assert su.plan_install(_info("App.exe")) is None
+
+
 # ----------------------------------------------------------------------
 # download_update
 # ----------------------------------------------------------------------
