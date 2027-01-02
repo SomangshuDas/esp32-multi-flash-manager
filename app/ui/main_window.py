@@ -14,6 +14,7 @@ The application's top-level QMainWindow. Responsible for:
   - Dynamic chip-support detection (queried from esptool at startup) fed
     into every chip dropdown/validator
   - Interface Lock: Settings Lock and Full Lock, grouped under Tools -> Lock Interface
+  - Update checks (manual and on startup) and restarting into an update
 
 This module intentionally contains no flashing logic and no file-format
 logic itself — it delegates to the controllers/managers and only handles
@@ -23,9 +24,11 @@ wiring + user interaction.
 from __future__ import annotations
 
 import copy
+import sys
+import threading
 from pathlib import Path
 
-from PySide6.QtCore import QByteArray, QUrl, QTimer
+from PySide6.QtCore import QByteArray, QObject, QUrl, QTimer, Signal
 from PySide6.QtGui import QAction, QDesktopServices, QGuiApplication, QIcon, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
@@ -70,6 +73,12 @@ from app.ui.security_settings_widget import SecuritySettingsWidget
 from app.ui.serial_monitor import SerialMonitorWidget
 from app.ui.settings_dialog import SettingsDialog
 from app.ui.shortcuts_dialog import ShortcutsDialog
+from app.ui.update_dialog import (
+    RESULT_INSTALL,
+    RESULT_OPEN_PAGE,
+    RESULT_SKIP,
+    UpdateDialog,
+)
 from app.ui.theme import stylesheet_for
 from app.ui.validation_dialog import ValidationReportDialog
 from app.utilities.app_settings import get_live_log_max_lines, get_settings
@@ -81,6 +90,7 @@ from app.utilities.constants import (
     AUTOSAVE_INTERVAL_DISABLED,
     DEFAULT_AUTOSAVE_INTERVAL_MINUTES,
     DEFAULT_SERIAL_MONITOR_BAUD,
+    DEFAULT_AUTO_UPDATE_CHECK,
     DEFAULT_THEME,
     DEVICE_SORT_LABELS,
     DEVICE_SORT_NAME,
@@ -92,6 +102,8 @@ from app.utilities.constants import (
     REDO_SHORTCUT,
     SETTINGS_KEY_AUTOSAVE_INTERVAL,
     SETTINGS_KEY_INTERFACE_LOCK_KEY_HASH,
+    SETTINGS_KEY_AUTO_UPDATE_CHECK,
+    SETTINGS_KEY_SKIPPED_UPDATE_VERSION,
     SETTINGS_KEY_THEME,
     SOUND_EVENT_BATCH_COMPLETE,
     SOUND_EVENT_DEVICE_CONNECTED,
@@ -113,10 +125,21 @@ from app.utilities.key_hashing import hash_lock_key, is_legacy_hash_format, veri
 from app.utilities.shortcuts import get_shortcuts, save_shortcuts
 from app.utilities.sound_player import play_event_sound
 from app.utilities.telemetry import TelemetryEvent, record_event
-from app.utilities.update_checker import check_for_update
+from app.utilities.self_update import (
+    InstallPlan,
+    UpdateError,
+    cleanup_after_update,
+    install_update,
+    plan_install,
+)
+from app.utilities.update_checker import UpdateCheckError, UpdateInfo, check_for_update
 from app.workers.port_watcher import PortWatcher
 
 logger = get_logger(__name__)
+
+
+class _UpdateCheckSignals(QObject):
+    found = Signal(object)  # UpdateInfo
 
 
 class MainWindow(QMainWindow):
@@ -152,6 +175,8 @@ class MainWindow(QMainWindow):
         self._had_saved_geometry = False
         self._all_actions: list[QAction] = []
         self._shortcut_actions: dict[str, QAction] = {}
+        # Set once the user has agreed to lose changes for an update restart.
+        self._discard_confirmed = False
         self._factory_mode_locked = False
         # Menu actions that Settings Lock disables on top of
         # the widget-level locks (see _set_factory_mode_locked).
@@ -1208,7 +1233,7 @@ class MainWindow(QMainWindow):
     # Project lifecycle
     # ------------------------------------------------------------------
     def _confirm_discard_changes(self) -> bool:
-        if not self.project_controller.dirty:
+        if self._discard_confirmed or not self.project_controller.dirty:
             return True
         result = QMessageBox.question(
             self, "Unsaved Changes",
@@ -1670,9 +1695,15 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage("Checking for updates...", 4000)
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            info = check_for_update()
-        finally:
+            info = check_for_update(raise_errors=True)
+        except UpdateCheckError as exc:
             QApplication.restoreOverrideCursor()
+            QMessageBox.warning(
+                self, "Check for Updates",
+                f"Could not check for updates. Check your internet connection and try again.\n\n{exc}",
+            )
+            return
+        QApplication.restoreOverrideCursor()
 
         if info is None:
             QMessageBox.information(
@@ -1680,21 +1711,81 @@ class MainWindow(QMainWindow):
                 f"You are running {APP_NAME} v{APP_VERSION}, which is up to date.",
             )
             return
+        self._offer_update(info)
 
-        asset_note = f"\n\nFile: {info.asset_name}" if info.asset_name else ""
-        reply = QMessageBox.question(
-            self, "Update Available",
-            f"A newer version is available: v{info.version} (you have v{APP_VERSION}).{asset_note}\n\n"
-            f"This will open the download in your browser and close {APP_NAME} so the "
-            "installer can replace the running files. Continue?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            QMessageBox.StandardButton.Yes,
-        )
-        if reply != QMessageBox.StandardButton.Yes:
+    def _check_for_updates_on_startup(self) -> None:
+        """Silently look for a newer release in the background. Only packaged
+        builds do this, and only while the setting is on."""
+        if not getattr(sys, "frozen", False):
+            return
+        cleanup_after_update()
+        if not self.settings.value(SETTINGS_KEY_AUTO_UPDATE_CHECK, DEFAULT_AUTO_UPDATE_CHECK, type=bool):
+            return
+        self._update_check_signals = _UpdateCheckSignals()
+        self._update_check_signals.found.connect(self._on_startup_update_found)
+        signals = self._update_check_signals
+
+        def check() -> None:
+            info = check_for_update()
+            if info is not None:
+                signals.found.emit(info)
+
+        threading.Thread(target=check, daemon=True).start()
+
+    def _on_startup_update_found(self, info: UpdateInfo) -> None:
+        if info.version == self.settings.value(SETTINGS_KEY_SKIPPED_UPDATE_VERSION, ""):
+            return
+        if self.lock_overlay.isVisible() or QApplication.activeModalWidget() is not None:
+            # Don't open on top of a lock or another dialog.
+            self.statusBar().showMessage(
+                f"Version {info.version} is available (Tools \u2192 Check for Updates).", 10000,
+            )
+            return
+        self._offer_update(info)
+
+    def _offer_update(self, info: UpdateInfo) -> None:
+        plan = plan_install(info)
+        dialog = UpdateDialog(info, plan, self)
+        dialog.exec()
+        if dialog.choice == RESULT_SKIP:
+            self.settings.setValue(SETTINGS_KEY_SKIPPED_UPDATE_VERSION, info.version)
+        elif dialog.choice == RESULT_OPEN_PAGE:
+            QDesktopServices.openUrl(QUrl(info.page_url))
+        elif dialog.choice == RESULT_INSTALL and plan is not None and dialog.downloaded is not None:
+            self._install_update_and_restart(plan, dialog.downloaded)
+
+    def _install_update_and_restart(self, plan: InstallPlan, downloaded: Path) -> None:
+        # Everything that could stop the app from closing is settled before
+        # anything is installed.
+        if self.flash_controller.any_busy():
+            QMessageBox.warning(
+                self, "Software Update",
+                "Devices are still flashing. Check for updates again once they finish.",
+            )
+            return
+        if not self._confirm_discard_changes():
+            return
+        try:
+            launch = install_update(plan, downloaded)
+        except UpdateError as exc:
+            QMessageBox.critical(self, "Software Update", str(exc))
             return
 
-        QDesktopServices.openUrl(QUrl(info.target_url))
+        self._discard_confirmed = True
         self.close()
+        app = QApplication.instance()
+        # Let go of the single-instance lock, or the new copy would refuse to start.
+        lock = getattr(app, "instance_lock", None)
+        if lock is not None:
+            lock.unlock()
+        try:
+            launch()
+        except UpdateError as exc:
+            QMessageBox.critical(
+                None, "Software Update",
+                f"{exc}\n\nStart {APP_NAME} again yourself.",
+            )
+        app.quit()
 
     @staticmethod
     def _load_window_icon() -> QIcon:
@@ -1745,6 +1836,7 @@ class MainWindow(QMainWindow):
             self.showMaximized()
 
         self._offer_autosave_recovery_if_present()
+        self._check_for_updates_on_startup()
 
     def _offer_autosave_recovery_if_present(self) -> None:
         """

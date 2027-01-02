@@ -1,5 +1,5 @@
 # ESP32 Multi Flash Manager
-<!-- APP_VERSION: 1.2.0 -->
+<!-- APP_VERSION: 1.3.0 -->
 
 A production-grade, cross-platform desktop application for flashing
 firmware onto a bench of ESP32 devices in parallel — with a
@@ -41,6 +41,7 @@ implementation for correctness.
   freezes, and a bench of dozens of devices queues automatically instead
   of launching every subprocess at once.
 - **Automatic firmware detection.** Point the app at a build output folder
+  (or add files with **Add BIN...** or drag and drop)
   and it recognizes `bootloader.bin`, `partition-table.bin`,
   `ota_data_initial.bin`, `boot_app0.bin`, `firmware.bin`, etc. and assigns
   their standard flash addresses automatically. Unknown `.bin` files are
@@ -177,10 +178,10 @@ implementation for correctness.
   Batch Edit, Assign Firmware Set, and Firmware Profile application also
   refuse to touch a device that's actively uploading, regardless of lock
   mode — saving your project is never restricted.
-- **Update checker** (`Tools → Check for Updates...`) that's aware of how
-  *this* copy was obtained — an installed build is offered the next
-  installer, a portable build is offered the next portable executable —
-  and always leaves the actual install step to the OS-native installer.
+- **In-app updates** (`Tools → Check for Updates...`, and a check on
+  startup that can be turned off): read the release notes, then
+  **Update and Restart** downloads the file that matches how *this* copy
+  was obtained, verifies its SHA-256 checksum, installs it and relaunches.
 - **Rotating log files** (application / flash / error / debug), so nothing
   is ever silently lost, and the app is built to *never crash* — every
   expected upload failure (bad cable, board not in bootloader mode, "No
@@ -281,6 +282,10 @@ images have been added, each with its flash address, size, and MD5:
 
 ![Firmware tab populated with bootloader, partition table, and app images](docs/images/firmware-tab-populated.png)
 
+The **Software Update** window, shown when a newer release is available:
+
+![Software Update window](docs/images/update-dialog.png)
+
 Saving the current bench configuration as a reusable `.emfm` project
 file via **File → Save Project As...**:
 
@@ -374,7 +379,7 @@ goes.
 | **Reusable configuration** | Named Firmware Profiles, device cloning/templates, and batch editing across selected devices | None — each session's `Factory` mode config is the only reusable state |
 | **Serial monitor** | Built-in, any number of concurrent port windows | Not included |
 | **Access control** | Two lock modes (Settings Lock / Full Lock) behind a salted PBKDF2-hashed key | `LockSettings` toggle in `Factory` mode — prevents accidental clicks, not an access-control mechanism |
-| **Update checking** | Built in, aware of installed vs. portable builds | Manual — check Espressif's download page for new tool versions |
+| **Updating** | Built-in updater: downloads, verifies, installs and restarts | Manual — check Espressif's download page for new tool versions |
 | **Theming** | System-aware light/dark, switchable live | Follows Windows' native look only |
 
 ### Which one should you choose?
@@ -477,8 +482,9 @@ app/
                         MergeWorker (Merge Bins), plus PortWatcher (a
                         QTimer-based poller) for live port polling
   logging_setup/       Rotating log file configuration
-  utilities/           Shared constants, helper functions, and the
-                        cross-platform app-data / resource-path resolvers
+  utilities/           Shared constants, helper functions, the in-app
+                        updater, and the cross-platform app-data /
+                        resource-path resolvers
 resources/
   icons/                App icon (.ico + .icns + .svg), plus extra SVG icons
                         (add, cancel, upload, ...) that the UI does not load

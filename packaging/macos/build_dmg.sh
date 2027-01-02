@@ -12,7 +12,7 @@
 
 set -euo pipefail
 
-VERSION="${1:-1.2.0}"
+VERSION="${1:-1.3.0}"
 export APP_VERSION="$VERSION"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"

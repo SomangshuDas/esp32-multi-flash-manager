@@ -3,9 +3,12 @@ name: Release
 # Builds the app on Windows, macOS, and Linux and attaches BOTH the raw
 # PyInstaller output and a proper double-click installer for each OS
 # (see packaging/README.md) to a GitHub Release whenever a version tag
-# (e.g. v1.2.0) is pushed. The installers are what register the .emfm
+# (e.g. v1.3.0) is pushed. The installers are what register the .emfm
 # file association; the raw binaries remain for anyone who just wants a
 # portable executable with no OS integration.
+#
+# The in-app updater picks assets by file name, so keep
+# app/utilities/update_checker.py and self_update.py in step with any rename.
 
 on:
   push:

@@ -36,15 +36,16 @@
 ;   - Drops a small install_marker.txt file next to the exe so a frozen
 ;     build can tell it was installed (vs. run as a bare portable exe).
 ;     app/utilities/update_checker.py reads this at runtime to decide
-;     whether "Check for Updates" should offer the installer asset or the
-;     portable asset for the next release.
+;     whether an update uses the installer asset or the portable asset.
+;   - Relaunches the app after a silent install when run with /RELAUNCH=1,
+;     which the in-app updater (app/utilities/self_update.py) passes.
 ;
 ; AppVersion is passed in from CI via /DAppVersion=x.y.z so it never drifts
 ; from the git tag; it defaults to app/utilities/constants.py's APP_VERSION
 ; for manual/local builds. Keep that default in sync if you bump it there.
 
 #ifndef AppVersion
-  #define AppVersion "1.2.0"
+  #define AppVersion "1.3.0"
 #endif
 
 #define AppName "ESP32 Multi Flash Manager"
@@ -138,6 +139,8 @@ Root: HKCU; Subkey: "Software\Classes\Applications\{#AppExeName}\SupportedTypes"
 
 [Run]
 Filename: "{app}\{#AppExeName}"; Description: "Launch {#AppName}"; Flags: nowait postinstall skipifsilent
+; The in-app updater runs Setup silently with /RELAUNCH=1 to get the app back.
+Filename: "{app}\{#AppExeName}"; Flags: nowait runasoriginaluser; Check: RelaunchRequested
 Filename: "{app}\README.txt"; Description: "View the README"; Flags: postinstall shellexec skipifsilent unchecked
 Filename: "{#AppReleasesURL}"; Description: "View what's new"; Flags: postinstall shellexec skipifsilent unchecked
 
@@ -156,6 +159,11 @@ external 'SHChangeNotify@shell32.dll stdcall';
 const
   SHCNE_ASSOCCHANGED = $08000000;
   SHCNF_IDLIST = $0000;
+
+function RelaunchRequested(): Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin

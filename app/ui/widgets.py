@@ -6,8 +6,11 @@ Small, reusable custom widgets shared by multiple panels.
 
 from __future__ import annotations
 
+import sys
+from collections.abc import Callable
+
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor
+from PySide6.QtGui import QColor, QKeySequence, QShortcut
 from PySide6.QtWidgets import QAbstractItemView, QFrame, QHBoxLayout, QHeaderView, QLabel, QScrollArea, QTableWidget, QWidget
 
 from app.utilities.constants import STATUS_COLORS
@@ -109,3 +112,16 @@ class ColorSwatch(QLabel):
 
 def status_qcolor(status: str) -> QColor:
     return QColor(STATUS_COLORS.get(status, "#8a8f98"))
+
+
+def add_delete_shortcut(table: QTableWidget, handler: Callable[[], None]) -> None:
+    """Make the Delete key (also Backspace on macOS, whose "delete" key that
+    is) call `handler` while `table` itself has focus. A cell editor keeps
+    the key for editing text."""
+    keys = [QKeySequence(QKeySequence.StandardKey.Delete)]
+    if sys.platform == "darwin":
+        keys.append(QKeySequence(Qt.Key.Key_Backspace))
+    for key in keys:
+        shortcut = QShortcut(key, table)
+        shortcut.setContext(Qt.ShortcutContext.WidgetShortcut)
+        shortcut.activated.connect(handler)

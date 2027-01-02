@@ -24,9 +24,9 @@ instead of the operator downloading a `.bin` externally and pointing
 
 **Design sketch:** `app/utilities/update_checker.py` already implements
 the GitHub Releases API polling and asset-selection pattern this would
-reuse (auth-free public API calls and asset filtering — it currently only
-chooses an asset URL and opens it in the browser, so downloading with
-progress would be new work too); the new pieces are a repository-picker (or a configured
+reuse (auth-free public API calls and asset filtering), and
+`app/utilities/self_update.py` already downloads with progress and verifies
+checksums; the new pieces are a repository-picker (or a configured
 default in Settings), a release/asset browser dialog, and wiring a
 downloaded asset into the existing `FirmwareEntry` flow. Scope
 questions to resolve before building this: which repositories are

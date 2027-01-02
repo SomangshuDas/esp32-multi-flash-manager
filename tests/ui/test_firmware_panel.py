@@ -129,11 +129,31 @@ def test_add_bin(qtbot, setup, monkeypatch, tmp_path):
     monkeypatch.setattr(fp.QFileDialog, "getOpenFileNames", staticmethod(lambda *a, **k: ([extra], "")))
     with qtbot.waitSignal(panel.firmware_changed, timeout=1000):
         panel.add_button.click()
-    assert len(device.firmware) == 3 and device.firmware[-1].address == "0x10000"
+    assert len(device.firmware) == 3 and device.firmware[-1].address == "0x0"
 
     monkeypatch.setattr(fp.QFileDialog, "getOpenFileNames", staticmethod(lambda *a, **k: ([], "")))
     panel._add_bin()
     assert len(device.firmware) == 3
+
+
+@pytest.mark.parametrize("add", ["dialog", "drop"])
+def test_added_bins_get_detected_addresses(qtbot, setup, monkeypatch, tmp_path, add):
+    panel, device = setup
+    device.firmware.clear()
+    paths = [_entry(tmp_path, name, "0x0").file_path for name in ("firmware.bin", "partitions.bin")]
+    if add == "dialog":
+        monkeypatch.setattr(fp.QFileDialog, "getOpenFileNames", staticmethod(lambda *a, **k: (paths, "")))
+        panel._add_bin()
+    else:
+        _drop(panel, paths)
+    assert [e.address for e in device.firmware] == ["0x8000", "0x10000"]
+
+
+def test_remove_deletes_every_selected_row(setup):
+    panel, device = setup
+    panel.table.selectAll()
+    panel._remove_selected()
+    assert device.firmware == []
 
 
 def test_remove_duplicate_move_need_selection(setup):

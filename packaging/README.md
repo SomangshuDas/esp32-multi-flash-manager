@@ -103,18 +103,18 @@ environment.
 
 ## Portable vs. installed updates
 
-`Tools → Check for Updates...` inside the app fetches the latest GitHub
-Release and offers a download link, but it needs to know which *kind* of
-build it's running as to offer the right asset:
+The in-app updater (`Tools → Check for Updates...`) downloads the release
+asset that matches the running build, installs it and restarts:
 
 - The **Windows installer** drops `install_marker.txt` next to the exe at
-  install time, so a future "Check for Updates" run on that machine
-  offers the installer asset (`ESP32MultiFlashManagerSetup-x.y.z.exe`)
-  from the newer release, not the raw portable exe.
-- Anything else — the raw portable exe, the macOS `.dmg`/`.app`, the
-  Linux `.AppImage`, or running straight from source — has no marker
-  file, so it's treated as portable and offered the portable asset for
-  that platform instead.
+  install time, so that copy updates by running the newer
+  `ESP32MultiFlashManagerSetup-x.y.z.exe` silently with `/RELAUNCH=1`.
+- The **portable** Windows exe and Linux binary replace their own file.
+- The **AppImage** replaces itself with the newer `.AppImage`.
+- The **macOS app** is replaced by the one in the newer `.dmg`.
+- A source checkout is only pointed to the release page.
+
+Asset names matter: `update_checker.py` and `self_update.py` match on them.
 
 ## Known limitations, honestly
 

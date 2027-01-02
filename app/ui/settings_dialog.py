@@ -2,7 +2,7 @@
 settings_dialog.py
 ===================
 Application-wide preferences, grouped into tabs: General (theme --
-System Default/dark/light --, default baud rate and flash mode, Flash Stall
+System Default/dark/light --, startup update check, default baud rate and flash mode, Flash Stall
 Timeout, Max Parallel Flashes, Default Device Profile, Auto-Save, Bin Merge defaults, Provisioning), Advanced
 (timing and size limits), Diagnostics (structured JSON logging, the
 diagnostics bundle, Open Logs Folder), Privacy (opt-in local telemetry)
@@ -29,6 +29,7 @@ from app.utilities.constants import (
     AUTOSAVE_INTERVAL_LABELS,
     AUTOSAVE_INTERVAL_OPTIONS,
     BAUD_RATES,
+    DEFAULT_AUTO_UPDATE_CHECK,
     DEFAULT_AUTOSAVE_INTERVAL_MINUTES,
     DEFAULT_BAUD,
     DEFAULT_DEVICE_PROFILE_NONE,
@@ -65,6 +66,7 @@ from app.utilities.constants import (
     PROVISION_STALL_TIMEOUT_MAX_SECONDS,
     PROVISION_STALL_TIMEOUT_MIN_SECONDS,
     PROVISION_STALL_TIMEOUT_SECONDS,
+    SETTINGS_KEY_AUTO_UPDATE_CHECK,
     SETTINGS_KEY_AUTOSAVE_INTERVAL,
     SETTINGS_KEY_DEFAULT_DEVICE_PROFILE,
     SETTINGS_KEY_FLASH_STALL_TIMEOUT_SECONDS,
@@ -134,6 +136,12 @@ class SettingsDialog(QDialog):
         index = self.theme_combo.findData(current_theme)
         self.theme_combo.setCurrentIndex(index if index >= 0 else 0)
         form.addRow("Theme:", self.theme_combo)
+
+        self.auto_update_check = QCheckBox("Check for updates automatically on startup")
+        self.auto_update_check.setChecked(bool(self.settings.value(
+            SETTINGS_KEY_AUTO_UPDATE_CHECK, DEFAULT_AUTO_UPDATE_CHECK, type=bool,
+        )))
+        form.addRow("Updates:", self.auto_update_check)
 
         self.baud_combo = QComboBox()
         self.baud_combo.addItems([str(b) for b in BAUD_RATES])
@@ -499,6 +507,7 @@ class SettingsDialog(QDialog):
         return self.theme_combo.currentData()
 
     def save(self) -> None:
+        self.settings.setValue(SETTINGS_KEY_AUTO_UPDATE_CHECK, self.auto_update_check.isChecked())
         self.settings.setValue(SETTINGS_KEY_THEME, self.theme_combo.currentData())
         self.settings.setValue("default_baud", int(self.baud_combo.currentText()))
         self.settings.setValue("default_flash_mode", self.flash_mode_combo.currentText())

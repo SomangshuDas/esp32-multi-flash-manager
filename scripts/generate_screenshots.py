@@ -126,7 +126,10 @@ from PySide6.QtWidgets import (  # noqa: E402
 from app.device_manager.port_scanner import PortInfo  # noqa: E402
 from app.models.firmware_model import FirmwareEntry  # noqa: E402
 from app.ui import main_window  # noqa: E402
-from app.utilities.constants import APP_NAME  # noqa: E402
+from app.ui.update_dialog import UpdateDialog  # noqa: E402
+from app.utilities.constants import APP_NAME, APP_VERSION  # noqa: E402
+from app.utilities.self_update import KIND_REPLACE_FILE, InstallPlan  # noqa: E402
+from app.utilities.update_checker import UpdateInfo  # noqa: E402
 
 SIZE = (1680, 900)
 TITLE_BAR_HEIGHT = 30
@@ -369,6 +372,18 @@ def widen_file_dialog(dialog, folder: Path, filename: str) -> None:
     wait()
 
 
+def open_update_dialog(window) -> None:
+    """Show the Software Update window for a made-up next release. Nothing is
+    fetched or installed."""
+    major, minor, _ = APP_VERSION.split(".")
+    info = UpdateInfo(
+        version=f"{major}.{int(minor) + 1}.0", page_url="", asset_url=None, asset_name=None,
+        asset_size=78_000_000,
+        notes="## Highlights\n\n- The new version's release notes appear here.",
+    )
+    UpdateDialog(info, InstallPlan(KIND_REPLACE_FILE, DEMO / "app"), window).exec()
+
+
 def menu_of(window, title: str):
     """Return the (action, menu) pair of a top-level menu."""
     action = next(a for a in window.menuBar().actions() if a.text().replace("&", "") == title)
@@ -441,6 +456,7 @@ def main() -> int:
     save_window = window
 
     menu_shot("help-menu", window, "Help")
+    dialog_shot("update-dialog", window, lambda: open_update_dialog(window))
     menu_shot("lock-interface-submenu", window, "Tools", "Lock Interface")
     dialog_shot("batch-edit-dialog", window, window._on_batch_edit)
     dialog_shot("keyboard-shortcuts-dialog", window, window._on_open_shortcuts_dialog,

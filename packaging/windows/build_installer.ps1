@@ -5,7 +5,7 @@
 # to this script so it works both locally and from CI.
 #
 # Usage:
-#   .\packaging\windows\build_installer.ps1 [-Version 1.2.0] [-SkipPyInstaller]
+#   .\packaging\windows\build_installer.ps1 [-Version 1.3.0] [-SkipPyInstaller]
 #
 # Requirements:
 #   - Python + the project's requirements.txt installed, plus `pyinstaller`
@@ -13,7 +13,7 @@
 #     "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" location)
 
 param(
-    [string]$Version = "1.2.0",
+    [string]$Version = "1.3.0",
     [switch]$SkipPyInstaller
 )
 

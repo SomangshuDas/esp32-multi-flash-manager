@@ -1,12 +1,9 @@
 """
 update_checker.py
 ==================
-Checks GitHub Releases for a newer version of this application. This app
-never downloads or applies updates in place — if a newer version exists,
-the caller opens the browser straight to that release's download (with
-the file matching the current OS *and* the current build kind
-pre-selected whenever possible) and exits, leaving the actual install to
-the user's normal OS installer flow.
+Checks GitHub Releases for a newer version of this application and picks
+the release asset for the running OS and build kind. Downloading and
+installing that asset is app/utilities/self_update.py's job.
 
 "Build kind" means portable vs. installer. release.yml uploads BOTH a raw
 portable PyInstaller build and a proper OS installer for every platform.
@@ -15,18 +12,22 @@ association, no clean uninstall) or handing a portable user the installer
 (admin prompt, registry writes) is the wrong asset either way, so
 `check_for_update()` picks the pattern order using `is_portable_build()`:
 installed users get installer-first matching, portable users get
-portable-first matching. Either list still falls through to the other
+portable-first matching. The exception is a packaged AppImage or macOS
+.app, which get installer-first matching (.AppImage / .dmg) although they
+have no install marker. Either list still falls through to the other
 kind as a last resort, so a release that only shipped one kind of asset
 still resolves to *something* instead of nothing.
 
 Network access always fails soft: any error (offline, rate-limited,
-malformed response) returns None rather than raising, so "Check for
-Updates" can never crash the app.
+malformed response) returns None rather than raising, or raises
+UpdateCheckError if the caller passes `raise_errors`, which the manual
+"Check for Updates" does so it can report the failure.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -86,6 +87,9 @@ class UpdateInfo:
     page_url: str
     asset_url: str | None
     asset_name: str | None
+    notes: str = ""
+    asset_size: int = 0
+    asset_digest: str = ""  # "sha256:<hex>" as published by GitHub
 
     @property
     def target_url(self) -> str:
@@ -149,8 +153,8 @@ def _version_sort_key(version: str) -> tuple:
 
 
 def is_newer(remote_version: str, local_version: str = APP_VERSION) -> bool:
-    """True if `remote_version` (e.g. 'v1.2.0', '1.2.0', or a pre-release
-    tag like '1.2.0-rc1') is strictly newer than `local_version`,
+    """True if `remote_version` (e.g. 'v1.3.0', '1.3.0', or a pre-release
+    tag like '1.3.0-rc1') is strictly newer than `local_version`,
     correctly ranking pre-release tags below their plain release."""
     return _version_sort_key(remote_version) > _version_sort_key(local_version)
 
@@ -176,10 +180,16 @@ def _pick_asset(assets: list[dict], prefer_portable: bool) -> tuple[str | None, 
     return None, None
 
 
-def check_for_update() -> UpdateInfo | None:
+class UpdateCheckError(Exception):
+    """The release information could not be fetched or read."""
+
+
+def check_for_update(raise_errors: bool = False) -> UpdateInfo | None:
     """
     Query GitHub's "latest release" endpoint. Returns None if the request
-    fails, the response is malformed, or the app is already up to date.
+    fails, the response is malformed, or the app is already up to date. With
+    `raise_errors`, a failed or malformed request raises UpdateCheckError
+    instead, so the caller can tell "couldn't check" from "up to date".
     Otherwise returns an UpdateInfo describing the newer version and the
     release asset most likely matching the platform running this build.
     """
@@ -192,24 +202,41 @@ def check_for_update() -> UpdateInfo | None:
             payload = json.load(response)
     except (URLError, HTTPError, TimeoutError, json.JSONDecodeError, OSError) as exc:
         logger.warning("Update check failed: %s", exc)
+        if raise_errors:
+            raise UpdateCheckError(str(exc)) from exc
         return None
 
     raw_tag = str(payload.get("tag_name", "")).strip()
     if not raw_tag or not is_newer(raw_tag):
         return None
 
-    # GitHub tag names are "v"-prefixed (e.g. "v1.2.0"). Callers that display
+    # GitHub tag names are "v"-prefixed (e.g. "v1.3.0"). Callers that display
     # this value prepend their own "v" (e.g. f"v{info.version}"), so strip
     # the prefix here rather than storing it raw -- otherwise the UI ends up
-    # showing a doubled "vv1.2.0".
+    # showing a doubled "vv1.3.0".
     remote_version = raw_tag.lstrip("vV")
 
     page_url = payload.get("html_url", _RELEASES_PAGE_URL)
     portable = is_portable_build()
-    asset_url, asset_name = _pick_asset(payload.get("assets", []) or [], prefer_portable=portable)
+    # An AppImage and a macOS .app carry no install marker, but must be
+    # replaced by the .AppImage / .dmg rather than a bare binary or zip.
+    packaged_as_installer = getattr(sys, "frozen", False) and (
+        sys.platform == "darwin" or bool(os.environ.get("APPIMAGE"))
+    )
+    assets = payload.get("assets", []) or []
+    asset_url, asset_name = _pick_asset(assets, prefer_portable=portable and not packaged_as_installer)
+    asset = next((a for a in assets if asset_name and a.get("name") == asset_name), {})
 
     logger.info(
         "Update available: %s -> %s (build kind: %s)",
         APP_VERSION, remote_version, "portable" if portable else "installed",
     )
-    return UpdateInfo(version=remote_version, page_url=page_url, asset_url=asset_url, asset_name=asset_name)
+    return UpdateInfo(
+        version=remote_version,
+        page_url=page_url,
+        asset_url=asset_url,
+        asset_name=asset_name,
+        notes=str(payload.get("body") or ""),
+        asset_size=int(asset.get("size") or 0),
+        asset_digest=str(asset.get("digest") or ""),
+    )

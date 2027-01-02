@@ -11,11 +11,13 @@ Everything the app writes in its normal operation — project files, the
 four rotating log files, the optional structured `events.jsonl` log,
 history CSV files you export, the crash-recovery autosave slot, saved
 Firmware Profiles — stays on disk, locally, under your control, and is
-never sent anywhere by this app. The only network activity performed without your
-explicit action elsewhere in the app is the optional, user-initiated
-update check (Tools → Check for Updates...), which contacts GitHub's
-public releases API to compare version numbers and does not transmit
-anything about you, your project, or your devices.
+never sent anywhere by this app. The app's own network activity is the
+update check, which packaged builds run on startup (turn it off under
+Settings → General) and you can run with Tools → Check for Updates....
+It contacts GitHub's public releases API to compare version numbers, and
+downloads a release file only when you choose to update. GitHub sees an
+ordinary web request (including your IP address); nothing about your
+project or your devices is sent.
 
 ## What the opt-in telemetry setting does
 

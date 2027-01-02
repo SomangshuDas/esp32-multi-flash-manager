@@ -98,8 +98,8 @@ Right-click a device in the list for quick actions:
 
 On the **Firmware** tab for a device, you have four ways to add files:
 
-- **Add BIN...** — pick one or more `.bin` files manually; each is added
-  at the default address `0x10000`, which you then edit to the right one.
+- **Add BIN...** — pick one or more `.bin` files manually. Addresses are
+  detected from the file names, as described under Auto-Detect Folder.
 - **Auto-Detect Folder...** — point at a build output directory (e.g. your
   ESP-IDF `build/` folder). Recognized filenames
   (`bootloader.bin`, `partition-table.bin`, `partitions.bin`,
@@ -107,9 +107,11 @@ On the **Firmware** tab for a device, you have four ways to add files:
   their standard address automatically; anything else is added with a
   placeholder address (`0x0`) for you to fill in.
 - **Drag & drop** — drag `.bin` files, or an entire firmware folder,
-  straight onto the Firmware panel.
-- Reorder with **Move Up** / **Move Down**, remove a row with **Remove**,
-  or clone a row with **Duplicate**.
+  straight onto the Firmware panel. Addresses are detected the same way.
+- Reorder with **Move Up** / **Move Down**, clone a row with
+  **Duplicate**, or remove rows with **Remove** or the `Delete` key. Select
+  several rows with `Ctrl`/`Shift` to remove them together; devices in the
+  Devices table can be removed the same way.
 
 Each row has an **On** checkbox — unchecked rows are skipped when
 flashing (useful for temporarily excluding a file without deleting it).
@@ -377,8 +379,8 @@ alongside them.
 at depends on the chip: `0x1000` on the ESP32 and ESP32-S2, `0x0` on chips
 such as the ESP32-S3, C2, C3, C6 and H2, and `0x2000` on chips such as the
 ESP32-C5 and P4. With the wrong address a board can hang or reset-loop.
-**Auto-Detect Folder...**, `.zip` manifest import and **Assign Firmware Set
-to Devices** use the right one when the device's chip type is set (with
+**Add BIN...**, drag & drop, **Auto-Detect Folder...**, `.zip` manifest
+import and **Assign Firmware Set to Devices** use the right one when the device's chip type is set (with
 `auto`, they use `0x1000`, so set the real chip type for other chips). If a
 row is still at `0x1000` on a chip that needs another offset (for example
 after changing the chip type), the validation pass warns you.
@@ -663,6 +665,8 @@ weeks later.
 - **Theme** — **System Default** (follows your OS's light/dark setting,
   live — no restart needed if you switch your OS theme while the app is
   open), or explicit **Dark**/**Light**.
+- **Updates** — whether the app checks for a new version on startup (on by
+  default; see "Updating the app").
 - Default baud rate and default flash mode for new devices.
 - **Default Device Profile** — optionally pick a saved Firmware Profile
   (see §11) to automatically apply to every newly-added device, instead
@@ -872,6 +876,9 @@ Two additional shortcuts have a fixed default and are **not** listed in
 the Keyboard Shortcuts dialog: `Ctrl+Z` (**Edit → Undo**) and
 `Ctrl+Shift+Z` (**Edit → Redo**) — see §10b.
 
+`Delete` (also `Backspace` on macOS) removes the selected rows while the
+Devices or Firmware table has focus. It isn't customisable either.
+
 | Default Shortcut | Action |
 |---|---|
 | `Ctrl+N` | New Project |
@@ -949,6 +956,32 @@ Leave an event's sound file blank to use a simple system beep, or
 something that cuts through workshop background noise better than a beep.
 **Test** plays whatever's currently in that field immediately, regardless
 of whether that event is enabled, so you can preview it before saving.
+
+## 22a. Updating the app
+
+A packaged build checks for a new release shortly after it starts. You can
+also check at any time with **Tools → Check for Updates...**. The
+**Software Update** window shows the release notes and offers:
+
+![Software Update window](images/update-dialog.png)
+
+
+- **Update and Restart** — downloads the new version with a progress bar,
+  checks it against the SHA-256 checksum GitHub publishes, installs it and
+  reopens the app. You are asked first if the project has unsaved changes,
+  and nothing is installed while a device is flashing.
+- **Remind Me Later** — closes the window.
+- **Skip This Version** — the startup check stops offering this version.
+  A manual check still shows it.
+
+How the update is installed depends on your copy: the Windows installer
+build runs the new Setup silently (Windows may ask for permission if the
+app was installed for all users), portable Windows and Linux builds and
+AppImages replace their own file, and the macOS app is replaced from the
+new `.dmg`. If the app can't update itself (running from source, a
+read-only folder, or a macOS app still running from its quarantined
+download location), **Open Download Page** takes you to the release
+instead. Turn the startup check off under **Settings → General**.
 
 ## 23. Troubleshooting
 

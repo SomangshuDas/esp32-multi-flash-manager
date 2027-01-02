@@ -1,4 +1,4 @@
-<!-- APP_VERSION: 1.2.0 -->
+<!-- APP_VERSION: 1.3.0 -->
 # Changelog
 
 All notable changes to ESP32 Multi Flash Manager are documented here,
@@ -12,6 +12,31 @@ README.md) is machine-checked: `.github/workflows/version_check.yml`
 fails a tagged-release build if either marker's version doesn't match
 `APP_VERSION` in `app/utilities/constants.py`. Bump both when you bump
 that constant.
+
+## [1.3.0] - 2027-01-02
+
+### Added
+- **In-app updater.** A Software Update window shows the release notes, and
+  **Update and Restart** downloads, verifies (SHA-256), installs and
+  relaunches the app. Includes Remind Me Later and Skip This Version.
+- Packaged builds check for updates on startup; turn this off under
+  Settings → General.
+- The `Delete` key removes the selected firmware rows or devices.
+
+### Changed
+- **Add BIN... and drag and drop now detect addresses from file names**,
+  as Auto-Detect Folder does. Unrecognized names get `0x0` instead of
+  `0x10000`, so set their address before flashing.
+- A failed update check now says so instead of reporting "up to date".
+
+### Fixed
+- **Remove** on the Firmware tab deleted only one of the selected files.
+- Dropping files onto the Firmware panel changed the list under Settings
+  Lock.
+
+### Internal
+- `scripts/generate_screenshots.py` also captures the Software Update
+  window.
 
 ## [1.2.0] - 2027-01-01
 

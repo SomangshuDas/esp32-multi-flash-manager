@@ -4,7 +4,8 @@ firmware_panel.py
 Editor for the firmware (.bin) list of whichever device is currently
 selected in the DevicePanel. Supports add/remove/duplicate/reorder,
 drag-and-drop of files/folders from Explorer, and folder-based
-auto-detection via firmware_manager.auto_detect.
+auto-detection. Every way of adding a file assigns its address through
+firmware_manager.auto_detect.
 """
 
 from __future__ import annotations
@@ -26,11 +27,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from app.firmware_manager.auto_detect import scan_firmware_folder
+from app.firmware_manager.auto_detect import detect_firmware_files, scan_firmware_folder
 from app.models.device_model import DeviceConfig
 from app.models.firmware_model import FirmwareEntry
 from app.ui.merge_bin_dialog import MergeBinDialog
-from app.ui.widgets import fit_table_columns, make_scrollable, prepare_table_for_full_content
+from app.ui.widgets import (
+    add_delete_shortcut,
+    fit_table_columns,
+    make_scrollable,
+    prepare_table_for_full_content,
+)
 from app.utilities.constants import (
     FIRMWARE_FILE_FILTER,
     MERGE_POST_ACTION_ADD_DESELECT,
@@ -93,6 +99,7 @@ class FirmwarePanel(QWidget):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setMinimumHeight(120)
         self.table.itemChanged.connect(self._on_item_changed)
+        add_delete_shortcut(self.table, self._remove_selected)
         layout.addWidget(self.table, 1)
 
         button_row = QHBoxLayout()
@@ -230,6 +237,10 @@ class FirmwarePanel(QWidget):
             return None
         return self._entry_id_for_row(rows[0].row())
 
+    def _selected_entry_ids(self) -> list[str]:
+        rows = sorted(index.row() for index in self.table.selectionModel().selectedRows())
+        return [entry_id for row in rows if (entry_id := self._entry_id_for_row(row))]
+
     # ------------------------------------------------------------------
     def _on_item_changed(self, item: QTableWidgetItem) -> None:
         if self._device is None:
@@ -263,21 +274,20 @@ class FirmwarePanel(QWidget):
             self, "Select Firmware BIN File(s)", "", FIRMWARE_FILE_FILTER,
             options=QFileDialog.Option.DontUseNativeDialog,
         )
-        for path in paths:
-            entry = FirmwareEntry(file_path=path, address="0x10000")
-            entry.refresh()
+        for entry in detect_firmware_files(paths, self._device.chip_type):
             self._device.add_firmware(entry)
         if paths:
             self._reload_table()
             self.firmware_changed.emit(self._device.id)
 
     def _remove_selected(self) -> None:
-        if self._device is None:
+        if self._device is None or self._factory_locked:
             return
-        entry_id = self._selected_entry_id()
-        if entry_id is None:
+        entry_ids = self._selected_entry_ids()
+        if not entry_ids:
             return
-        self._device.remove_firmware(entry_id)
+        for entry_id in entry_ids:
+            self._device.remove_firmware(entry_id)
         self._reload_table()
         self.firmware_changed.emit(self._device.id)
 
@@ -364,23 +374,23 @@ class FirmwarePanel(QWidget):
             event.acceptProposedAction()
 
     def dropEvent(self, event) -> None:  # noqa: N802 - Qt override
-        if self._device is None:
+        # The panel itself stays enabled under Settings Lock (only its
+        # controls are disabled), so a drop has to be refused here.
+        if self._device is None or self._factory_locked:
             return
-        added_any = False
+        added: list[FirmwareEntry] = []
+        files: list[str] = []
         for url in event.mimeData().urls():
             local_path = url.toLocalFile()
             if not local_path:
                 continue
             if os.path.isdir(local_path):
-                for entry in scan_firmware_folder(local_path, self._device.chip_type):
-                    self._device.add_firmware(entry)
-                    added_any = True
+                added.extend(scan_firmware_folder(local_path, self._device.chip_type))
             elif local_path.lower().endswith(".bin"):
-                entry = FirmwareEntry(file_path=local_path, address="0x10000")
-                entry.refresh()
-                self._device.add_firmware(entry)
-                added_any = True
-        if added_any:
+                files.append(local_path)
+        added.extend(detect_firmware_files(files, self._device.chip_type))
+        for entry in added:
+            self._device.add_firmware(entry)
+        if added:
             self._reload_table()
             self.firmware_changed.emit(self._device.id)
-        event.acceptProposedAction()

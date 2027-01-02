@@ -77,3 +77,18 @@ a JSON document:
 Explicitly not a goal here either: validating the *firmware binaries*
 themselves — same reasoning as `.emfm` firmware references above, this
 is handled by the flashing pipeline/esptool, not by the import step.
+
+## In-app updater
+
+`app/utilities/self_update.py` downloads a program and runs it, so what it
+accepts matters:
+
+| Threat | Mitigation |
+| --- | --- |
+| **Download from somewhere else** | Only URLs under this repository's GitHub release downloads are accepted. |
+| **Corrupted or truncated download** | Size and SHA-256 digest must match what GitHub's API publishes, otherwise nothing is installed. |
+| **Failed file swap** | The old executable or `.app` bundle is renamed first and restored if moving the new one in fails. |
+
+Not covered: builds are not code-signed, and the digest comes from the same
+GitHub release as the file. Someone who can publish a release on this
+repository can ship an update to users, so protect that account.

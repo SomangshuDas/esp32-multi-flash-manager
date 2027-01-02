@@ -5,7 +5,8 @@ The central device table: one row per configured ESP32, each with its
 own live status badge, progress bar, elapsed/ETA/speed readouts, and a
 "View Log" button. Also hosts the device-list toolbar (add/remove/
 duplicate/search) and the multi-select context menu used for batch
-operations and parallel upload/cancel.
+operations and parallel upload/cancel. The Delete key removes the selected
+devices.
 """
 
 from __future__ import annotations
@@ -29,7 +30,12 @@ from PySide6.QtWidgets import (
 )
 
 from app.models.device_model import DeviceConfig
-from app.ui.widgets import StatusBadge, fit_table_columns, make_scrollable
+from app.ui.widgets import (
+    StatusBadge,
+    add_delete_shortcut,
+    fit_table_columns,
+    make_scrollable,
+)
 from app.utilities.constants import (
     ACTIVE_STATUSES,
     DEVICE_SORT_LABELS,
@@ -146,6 +152,7 @@ class DevicePanel(QWidget):
             self.table.setColumnWidth(column, width)
 
         self.table.itemSelectionChanged.connect(self._on_selection_changed)
+        add_delete_shortcut(self.table, self._emit_remove_selected)
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self._show_context_menu)
         self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)

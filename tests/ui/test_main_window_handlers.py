@@ -625,23 +625,32 @@ def test_theme_handling(main_window, ui, monkeypatch):
 
 def test_check_for_updates(main_window, ui, monkeypatch):
     window = main_window
-    monkeypatch.setattr(mw, "check_for_update", lambda: None)
+    monkeypatch.setattr(mw, "check_for_update", lambda **k: None)
     window._on_check_updates()
     assert kinds(ui) == ["information"]
 
-    info = SimpleNamespace(version="99.0.0", asset_name="App.exe", target_url="https://example.test/dl")
-    monkeypatch.setattr(mw, "check_for_update", lambda: info)
-    closed = []
-    monkeypatch.setattr(window, "close", lambda: closed.append(1))
-    ui.answer = NO
-    window._on_check_updates()
-    assert ui.urls == [] and closed == []
-    ui.answer = YES
-    window._on_check_updates()
-    assert ui.urls == ["https://example.test/dl"] and closed == [1]
+    def offline(**kwargs):
+        raise mw.UpdateCheckError("offline")
 
-    info.asset_name = None
+    monkeypatch.setattr(mw, "check_for_update", offline)
     window._on_check_updates()
+    assert kinds(ui)[-1] == "warning"
+
+    offered = []
+    info = SimpleNamespace(version="99.0.0")
+    monkeypatch.setattr(mw, "check_for_update", lambda **k: info)
+    monkeypatch.setattr(window, "_offer_update", offered.append)
+    window._on_check_updates()
+    assert offered == [info]
+
+
+def test_skipped_version_is_not_offered_on_startup(main_window, ui, monkeypatch):
+    window = main_window
+    offered = []
+    monkeypatch.setattr(window, "_offer_update", offered.append)
+    window.settings.setValue(mw.SETTINGS_KEY_SKIPPED_UPDATE_VERSION, "99.0.0")
+    window._on_startup_update_found(SimpleNamespace(version="99.0.0"))
+    assert offered == []
 
 
 def test_about_and_icon(main_window, ui):

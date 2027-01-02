@@ -9,7 +9,7 @@ and makes future firmware/chip support trivial to extend.
 from __future__ import annotations
 
 APP_NAME = "ESP32 Multi Flash Manager"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 ORG_NAME = "Somangshu Das"
 
 # --------------------------------------------------------------------------
@@ -72,7 +72,7 @@ SETTINGS_KEY_THEME = "theme"
 
 # --------------------------------------------------------------------------
 # Known firmware image name -> default flash address mapping.
-# Used by the auto-detection engine when a firmware folder is imported.
+# Used by the auto-detection engine whenever BIN files are added from disk.
 # Addresses follow Espressif's standard ESP-IDF partition layout.
 # The "bootloader.bin" value is the ESP32 / ESP32-S2 one; other chips use a
 # different offset -- see app.firmware_manager.auto_detect.
@@ -339,6 +339,14 @@ USER_MANUAL_URL = f"https://github.com/{GITHUB_REPO}/blob/main/docs/USER_MANUAL.
 # installed users and a portable asset to portable users instead of always
 # guessing. See update_checker.py's module docstring for the full picture.
 INSTALL_MARKER_FILENAME = "install_marker.txt"
+
+# In-app updater (app/utilities/self_update.py, app/ui/update_dialog.py).
+# Downloads are only accepted from this repository's release assets.
+UPDATE_DOWNLOAD_URL_PREFIX = f"https://github.com/{GITHUB_REPO}/releases/download/"
+UPDATE_TEMP_PREFIX = "emfm-update-"
+SETTINGS_KEY_AUTO_UPDATE_CHECK = "auto_update_check"
+DEFAULT_AUTO_UPDATE_CHECK = True
+SETTINGS_KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
 
 # --------------------------------------------------------------------------
 # Bin Merge (app/firmware_manager/bin_merge.py, app/ui/merge_bin_dialog.py)

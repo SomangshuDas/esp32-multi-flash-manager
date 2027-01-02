@@ -101,6 +101,8 @@ This document is for engineers extending or maintaining the codebase.
 | `app/utilities/chip_detect.py` | Dynamic chip-support detection from the installed `esptool` package (`detect_supported_chips()`), plus `find_unsupported_chips()` for the project-load warning |
 | `app/utilities/helpers.py` | Pure functions: MD5, human-readable sizes/durations, hex address validation, ... |
 | `app/utilities/update_checker.py` | GitHub Releases polling + portable-vs-installer asset selection (`is_portable_build()`) |
+| `app/utilities/self_update.py` | In-app updater: `plan_install()`, verified `download_update()`, `install_update()` and post-update cleanup |
+| `app/ui/update_dialog.py` | Software Update window: release notes, download progress, skip/later |
 | `app/utilities/shortcuts.py` | User-customisable keyboard shortcuts: defaults + `AppSettings` overrides + duplicate detection |
 | `app/firmware_manager/bin_merge.py` | Merge Bins: pre-merge validation (`validate_merge_entries`) + a synchronous `esptool merge-bin` helper (`run_merge`, kept for non-GUI callers and tests; the Merge Bins dialog runs merges through `MergeWorker`) |
 | `app/flash_engine/security_manager.py` | `SecurityCommandBuilder` (`DeviceConfig` → `espsecure`/`espefuse` argv) + offline key-gen/signing runners + `validate_security_settings()` + `parse_security_state_from_output()` |
@@ -434,15 +436,20 @@ directly — it tracks a short window of recent cursor samples (see
 `FlashWorker._update_speed()`) so it reflects current throughput rather
 than smoothing over the whole run. ETA is derived from elapsed-time ÷
 percent-complete, which is accurate once erase/connect overhead is
-behind the device but can be noisy in the first few seconds. The **Tools
-→ Check for Updates...** menu item is fully wired up: it queries the
-GitHub Releases API for `GITHUB_REPO` (see `app/utilities/constants.py`),
-compares the latest tag against `APP_VERSION`, and — if a newer
-release exists — offers to open the browser straight to the release
-asset matching both the current OS *and* the current build kind
-(portable vs. installer, via `update_checker.is_portable_build()`). The
-app never downloads or applies an update in place; installing is always
-left to the OS-native installer/DMG/AppImage flow.
+behind the device but can be noisy in the first few seconds. **Updating.** `check_for_update()` queries the GitHub Releases API for
+`GITHUB_REPO`, compares the latest tag against `APP_VERSION` and picks the
+asset for the current OS and build kind. `self_update.plan_install()` then
+decides how that asset can replace the running build (silent Inno Setup run
+with `/RELAUNCH=1`, executable swap, or `.app` bundle swap from the
+`.dmg`), returning `None` for anything it can't update in place.
+Downloads must come from this repository's release assets and match the
+published size and SHA-256 digest. Builds are not code-signed, so the
+digest protects against corrupted downloads, not a compromised GitHub
+account. `MainWindow` settles unsaved changes, installs, closes, releases
+the single-instance lock and only then starts the new version. The startup
+check runs only in frozen builds. Renaming release assets in
+`release.yml` means updating the patterns in `update_checker.py` and
+`plan_install()`.
 
 Larger, self-contained features that are planned but not yet built — an
 in-app firmware-repository browser, a telemetry collection backend, and a
