@@ -282,7 +282,7 @@ access to widget internals.
 
 A full `pytest` suite lives under `tests/`, mirroring `app/`'s package
 layout (`tests/models/`, `tests/controllers/`, `tests/workers/`, ...) —
-1,304 tests as of this writing, run on every push/PR by
+1,348 tests as of this writing, run on every push/PR by
 [`.github/workflows/test.yml`](../.github/workflows/test.yml) with
 coverage uploaded to Codecov (overall line coverage currently ~96%; the
 project target in `codecov.yml` is 90%, and the lowest-covered files are

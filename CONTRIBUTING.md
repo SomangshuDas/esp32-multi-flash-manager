@@ -69,7 +69,7 @@ your PR is specifically about changing the pattern itself:
 
 ## Testing your change
 
-This repo has a full `pytest` suite under `tests/` (1,304 tests as of this
+This repo has a full `pytest` suite under `tests/` (1,348 tests as of this
 writing, mirroring `app/`'s package layout), run on every push/PR by
 `.github/workflows/test.yml` with coverage uploaded to Codecov — see §6
 of `docs/DEVELOPER_DOCUMENTATION.md` for how it's organized and why the
